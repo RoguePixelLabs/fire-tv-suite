@@ -22,7 +22,7 @@ public class MainActivity extends Activity {
  void advanceReel(){if(reelAwayAt==0||clips.isEmpty())return;long elapsed=Math.max(0,System.currentTimeMillis()-reelAwayAt);long position=resumePosition+elapsed;long cycle=0;boolean complete=true;for(String url:clips){int duration=clipDuration(url);if(duration<=0){complete=false;break;}cycle+=duration;}if(complete&&cycle>0)position%=cycle;for(int n=0;n<clips.size();n++){int duration=clipDuration(clips.get(clip%clips.size()));if(duration<=0||position<duration)break;position-=duration;clip=(clip+1)%clips.size();}resumeUrl=clips.get(clip%clips.size());resumePosition=(int)Math.min(Integer.MAX_VALUE,position);reelAwayAt=0;}
  void resumeReel(){advanceReel();if(promoReady){if(active)promo.start();}else startClip();}
  void togglePromoSound(){boolean on=!getPreferences(0).getBoolean("promoSound",true);getPreferences(0).edit().putBoolean("promoSound",on).apply();if(promoReady)try{promo.setVolume(!on);}catch(IllegalStateException ignored){}Toast.makeText(this,on?"Sound on":"Sound muted",Toast.LENGTH_SHORT).show();}
- void startClip(){retryHandler.removeCallbacksAndMessages(null);clipToken++;if(reelFailed||!active||clips.isEmpty()||!getSharedPreferences("tv",0).getBoolean("promoEnabled",true))return;advanceReel();promoStatus.setVisibility(View.GONE);promoReady=false;trailers.label();promo.setVideoURI(Uri.parse(clips.get(clip%clips.size())));}
+ void startClip(){retryHandler.removeCallbacksAndMessages(null);clipToken++;if(reelFailed||!active||clips.isEmpty()||!getSharedPreferences("tv",0).getBoolean("promoEnabled",true))return;advanceReel();promoStatus.setVisibility(View.GONE);promoReady=false;trailers.label();promo.setVideoURI(Uri.parse(clips.get(clip%clips.size())));if(trailers.enabled()){final int ticket=clipToken;retryHandler.postDelayed(()->{if(active&&ticket==clipToken)android.util.Log.i("OnTVReel","Trailer position ms "+promo.getCurrentPosition()+" video "+promo.nativeWidth+"x"+promo.nativeHeight);},6500);}}
  static void openAudioSettings(android.content.Context context){
   Intent audio=new Intent().setClassName("local.firevolume","local.firevolume.MainActivity");
   try{context.startActivity(audio);}
@@ -34,5 +34,14 @@ public class MainActivity extends Activity {
  @Override protected void onPause(){trailers.pause();retryHandler.removeCallbacksAndMessages(null);clipToken++;reelHandler.removeCallbacks(reelCheckpoint);if(movieTrivia!=null)movieTrivia.pause();rememberReel();reelAwayAt=System.currentTimeMillis();if(stockTicker!=null)stockTicker.pause();if(weatherTicker!=null)weatherTicker.pause();if(moviePhotos!=null)moviePhotos.close();active=false;promoReady=false;if(promo!=null)promo.stopPlayback();super.onPause();}
  @Override protected void onDestroy(){trailers.pause();retryHandler.removeCallbacksAndMessages(null);clipToken++;reelHandler.removeCallbacks(reelCheckpoint);if(movieTrivia!=null)movieTrivia.close();if(stockTicker!=null)stockTicker.close();if(weatherTicker!=null)weatherTicker.close();if(moviePhotos!=null)moviePhotos.close();worker.shutdownNow();if(promo!=null)promo.stopPlayback();super.onDestroy();}
  @Override public boolean onKeyDown(int key,KeyEvent event){if(key==KeyEvent.KEYCODE_MENU){settings();return true;}return super.onKeyDown(key,event);}
- @Override public void onBackPressed(){home();}
+ // Back stops at the launcher. Dialogs receive their own Back events.
+ @Override public boolean dispatchKeyEvent(KeyEvent event){
+  if(event.getKeyCode()!=KeyEvent.KEYCODE_BACK)return super.dispatchKeyEvent(event);
+  if(event.getAction()==KeyEvent.ACTION_UP&&!event.isCanceled())onBackPressed();
+  return true;
+ }
+ @Override public void onBackPressed(){
+  if(homeScreen!=null)homeScreen.apps[0].requestFocus();
+ }
 }
+

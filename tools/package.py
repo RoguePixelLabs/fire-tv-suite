@@ -15,7 +15,7 @@ elif operation == "assemble":
             output.writestr(entry, base.read(entry))
         for file in sorted(Path(dex).glob("classes*.dex")):
             output.write(file, file.name)
-        if module != "fire-volume":
+        if module not in ("fire-volume","catalog"):
             with ZipFile(aar) as upstream:
                 libraries = [
                     name for name in upstream.namelist()
@@ -27,3 +27,4 @@ elif operation == "assemble":
                     output.writestr("lib/" + name.removeprefix("jni/"), upstream.read(name))
 else:
     raise ValueError("Unknown package operation")
+

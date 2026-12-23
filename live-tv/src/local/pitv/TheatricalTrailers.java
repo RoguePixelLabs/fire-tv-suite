@@ -23,12 +23,18 @@ final class TheatricalTrailers {
  static void write(Context c,String name,JSONArray items)throws Exception{File target=new File(c.getFilesDir(),name);android.util.AtomicFile file=new android.util.AtomicFile(target);FileOutputStream out=null;try{out=file.startWrite();out.write(items.toString().getBytes("UTF-8"));file.finishWrite(out);}catch(Exception e){if(out!=null)file.failWrite(out);throw e;}}
  static String readText(InputStream in,int max)throws Exception{ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] buffer=new byte[8192];int count;while((count=in.read(buffer))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();if(out.size()+count>max)throw new IOException("Response too large");out.write(buffer,0,count);}return out.toString("UTF-8");}
  static String get(String url,String bearer)throws Exception{HttpURLConnection c=(HttpURLConnection)new URL(url).openConnection();c.setConnectTimeout(10000);c.setReadTimeout(15000);c.setRequestProperty("User-Agent","PiTV/0.4");c.setRequestProperty("Accept","application/json");if(!bearer.isEmpty())c.setRequestProperty("Authorization","Bearer "+bearer);try{if(c.getResponseCode()!=200)throw new IOException("Feed unavailable");try(InputStream in=c.getInputStream()){return readText(in,2*1024*1024);}}finally{c.disconnect();}}
- static final String CACHE="latest-trailers.json",UPDATED="latestUpdatedAt";
- static JSONArray unfiltered(JSONArray items)throws JSONException{
-  JSONArray out=new JSONArray();HashSet<String> used=new HashSet<>();for(int i=0;i<items.length();i++){JSONObject item=items.optJSONObject(i);if(item==null)continue;JSONArray media=item.optJSONArray("attachments");if(media==null)continue;for(int n=0;n<media.length();n++){JSONObject attachment=media.optJSONObject(n);if(attachment==null)continue;String url=attachment.optString("url");if(!url.startsWith("https://cdn.jwplayer.com/")||!(url.contains(".m3u8")||url.contains(".mp4"))||used.contains(url))continue;out.put(new JSONObject().put("title",item.optString("title","Movie trailer")).put("published",item.optString("date_published")).put("url",url).put("durationMs",attachment.optInt("duration_in_seconds")*1000).put("source","Moviefone Latest Trailers"));used.add(url);break;}}return out;
+ static final String CACHE="movies-v1.json",UPDATED="moviesUpdatedAt";
+ static JSONArray movieTrailers(JSONArray items)throws JSONException{
+  JSONArray out=new JSONArray();HashSet<String> used=new HashSet<>();for(int i=0;i<items.length();i++){JSONObject item=items.optJSONObject(i);if(item==null)continue;
+   JSONObject meta=item.optJSONObject("_moviefone");
+   if(meta==null||!"movie".equals(meta.optString("category")))continue;
+   String label=item.optString("title","");
+   if(!label.toLowerCase(Locale.ROOT).matches(".*(?:trailer|teaser).*"))continue;
+   JSONArray media=item.optJSONArray("attachments");if(media==null)continue;for(int n=0;n<media.length();n++){JSONObject attachment=media.optJSONObject(n);if(attachment==null)continue;String url=attachment.optString("url");if(!url.startsWith("https://cdn.jwplayer.com/")||!(url.contains(".m3u8")||url.contains(".mp4"))||used.contains(url))continue;out.put(new JSONObject().put("title",item.optString("title","Movie trailer")).put("published",item.optString("date_published")).put("url",url).put("durationMs",attachment.optInt("duration_in_seconds")*1000).put("source","Moviefone Latest Trailers"));used.add(url);break;}}return out;
  }
  static JSONArray refresh(Context c)throws Exception{
-  JSONArray items=new JSONObject(get(FEED,"")).getJSONArray("items"),selected=unfiltered(items);if(selected.length()==0)throw new IOException("No playable feed entries");write(c,CACHE,selected);c.getSharedPreferences("trailer-feed",0).edit().putLong(UPDATED,System.currentTimeMillis()).putString("status","Latest trailer feed updated").apply();return selected;
+  JSONArray items=new JSONObject(get(FEED,"")).getJSONArray("items"),selected=movieTrailers(items);if(selected.length()==0)throw new IOException("No playable feed entries");android.util.Log.i("OnTVReel","Movie trailers available "+selected.length());write(c,CACHE,selected);c.getSharedPreferences("trailer-feed",0).edit().putLong(UPDATED,System.currentTimeMillis()).putString("status","Latest trailer feed updated").apply();return selected;
  }
  static boolean due(Context c){long age=System.currentTimeMillis()-c.getSharedPreferences("trailer-feed",0).getLong(UPDATED,0);return age<0||age>=DAY;}
 }
+

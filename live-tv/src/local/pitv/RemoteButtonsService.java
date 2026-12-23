@@ -1,6 +1,6 @@
 package local.pitv;
 import android.accessibilityservice.*;import android.view.*;import android.view.accessibility.*;import android.content.*;
-/** Firestick volume indicator. Native HOME selection is managed by Fire OS. */
+/** Tap Home for Live TV. Hold Home for the system launcher. */
 public class RemoteButtonsService extends AccessibilityService {
  static RemoteButtonsService connected;final android.os.Handler handler=new android.os.Handler();long lastHome;
  final Runnable home=()->openHome();
@@ -23,13 +23,90 @@ public class RemoteButtonsService extends AccessibilityService {
  }
  int lastVolume=-1;boolean lastMute;
  final Runnable audioWatch=new Runnable(){public void run(){android.media.AudioManager a=(android.media.AudioManager)getSystemService(AUDIO_SERVICE);int value=a.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);boolean mute=a.isStreamMute(android.media.AudioManager.STREAM_MUSIC);if(lastVolume>=0&&(value!=lastVolume||mute!=lastMute))showVolume();lastVolume=value;lastMute=mute;handler.postDelayed(this,250);}};
- @Override protected void onServiceConnected(){super.onServiceConnected();connected=this;AccessibilityServiceInfo info=getServiceInfo();info.flags|=AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;setServiceInfo(info);handler.removeCallbacks(audioWatch);handler.post(audioWatch);}
- @Override public void onDestroy(){handler.removeCallbacksAndMessages(null);hideVolume.run();connected=null;super.onDestroy();}
- void openHome(){long now=android.os.SystemClock.elapsedRealtime();if(now-lastHome<800)return;lastHome=now;try{startActivity(new Intent(this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP));}catch(Exception ignored){}}
- public void onAccessibilityEvent(AccessibilityEvent e){}
- protected boolean onKeyEvent(KeyEvent e){return false;}
+ static final String STOCK_HOME="com.google.android.apps.tv.launcherx";
+ boolean allowStockHome;
+ @Override protected void onServiceConnected(){
+  super.onServiceConnected();
+  connected=this;
+  AccessibilityServiceInfo info=getServiceInfo();
+  info.flags|=AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+  // Listen only for Google TV opening its home screen, never window contents.
+  info.eventTypes=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+  info.packageNames=new String[]{STOCK_HOME};
+  setServiceInfo(info);
+  int boot=android.provider.Settings.Global.getInt(getContentResolver(),"boot_count",-1);
+  android.content.SharedPreferences state=getSharedPreferences("launcher-start",MODE_PRIVATE);
+  if(boot>=0&&state.getInt("lastBoot",-1)!=boot){
+   state.edit().putInt("lastBoot",boot).apply();
+   handler.postDelayed(home,1200);
+  }
+ }
+ @Override public void onDestroy(){
+  handler.removeCallbacksAndMessages(null);hideVolume.run();
+  if(connected==this)connected=null;
+  super.onDestroy();
+ }
+ void openHome(){
+  handler.removeCallbacks(home);
+  if(allowStockHome)return;
+  long now=android.os.SystemClock.elapsedRealtime();
+  if(now-lastHome<800)return;
+  lastHome=now;
+  try{
+   startActivity(new Intent(this,MainActivity.class)
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+  }catch(ActivityNotFoundException|SecurityException e){
+   android.util.Log.w("OnTvRemote","Launcher unavailable",e);
+  }
+ }
+ public void onAccessibilityEvent(AccessibilityEvent e){
+  if(!allowStockHome&&e.getEventType()==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+    &&STOCK_HOME.contentEquals(String.valueOf(e.getPackageName()))
+    &&(STOCK_HOME+".home.HomeActivity").equals(String.valueOf(e.getClassName()))){
+   handler.removeCallbacks(home);
+   handler.post(home);
+  }
+ }
+
+  @Override protected boolean onKeyEvent(KeyEvent e){
+  int key=e.getKeyCode();
+  if(key==KeyEvent.KEYCODE_BUTTON_4 || key==KeyEvent.KEYCODE_FEATURED_APP_1){
+   InputDevice remote=e.getDevice();
+   if(remote==null||remote.getVendorId()!=0x0957||remote.getProductId()!=0x0031)return false;
+   if(e.getAction()==KeyEvent.ACTION_UP&&!e.isCanceled()){
+    try{
+     Intent target=key==KeyEvent.KEYCODE_BUTTON_4
+      ?getPackageManager().getLeanbackLaunchIntentForPackage("local.ondemand")
+      :new Intent(this,IptvActivity.class).putExtra("section","home");
+     if(target==null)return false;
+     handler.removeCallbacks(home);
+     allowStockHome=false;
+     startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+     android.util.Log.i("OnTvRemote",key==KeyEvent.KEYCODE_BUTTON_4?"Cinema":"Live TV");
+    }catch(ActivityNotFoundException|SecurityException ex){
+     android.widget.Toast.makeText(this,"Shortcut unavailable",android.widget.Toast.LENGTH_SHORT).show();
+    }
+   }
+   return true;
+  }
+  if(key!=KeyEvent.KEYCODE_HOME)return false;
+  if(e.getAction()==KeyEvent.ACTION_UP&&!e.isCanceled()){
+   if(e.getEventTime()-e.getDownTime()>=ViewConfiguration.getLongPressTimeout()){
+    handler.removeCallbacks(home);
+    allowStockHome=true;
+    if(!performGlobalAction(GLOBAL_ACTION_HOME))allowStockHome=false;
+   }else{allowStockHome=false;handler.post(home);}
+  }
+  return true;
+ }
  public void onInterrupt(){}
- static void reportVisibleApp(String pkg){}
+ static void reportVisibleApp(String pkg){
+  if(connected!=null&&connected.getPackageName().equals(pkg)){
+   connected.allowStockHome=false;
+   connected.handler.removeCallbacks(connected.home);
+  }
+ }
  static void powerMenu(Context c){if(connected!=null)connected.handler.removeCallbacks(connected.home);try{c.startActivity(new Intent().setComponent(new ComponentName("com.amazon.tv.launcher","com.amazon.tv.launcher.ui.MainSettingsActivity")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}catch(Exception e){c.startActivity(new Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}}
  static void systemPowerAction(Context c,boolean restart){powerMenu(c);}
 }
+

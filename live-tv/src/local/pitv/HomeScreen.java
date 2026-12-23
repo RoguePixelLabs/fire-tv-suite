@@ -8,18 +8,18 @@ import android.widget.*;
 
 /** Everyday home: one compact header, dominant reel, and two quiet side panels. */
 final class HomeScreen {
- final MainActivity app; final LinearLayout nav; final View logo; final Button[] apps=new Button[4];
+ final MainActivity app; final LinearLayout nav; final View logo; final Button[] apps=new Button[3];
  final ImageButton settings; final RoundedVideoPanel video; final LinearLayout side;
  int dp(int n){return app.dp(n);}
  HomeScreen(MainActivity a){
   app=a;app.root=new LinearLayout(a);app.root.setOrientation(1);app.root.setPadding(dp(38),dp(18),dp(38),dp(18));
   app.root.setBackgroundColor(0xff080a10);a.setContentView(app.root);
   nav=new LinearLayout(a);nav.setGravity(Gravity.CENTER_VERTICAL);nav.setClipChildren(false);nav.setClipToPadding(false);app.root.addView(nav,new LinearLayout.LayoutParams(-1,dp(42)));
-  LinearLayout brand=new LinearLayout(a);brand.setGravity(Gravity.CENTER_VERTICAL);brand.setPadding(dp(3),0,dp(4),0);brand.setContentDescription("Fire TV settings");identify(brand);brand.setFocusable(true);brand.setClickable(true);brand.setOnClickListener(v->a.settings());brand.setOnLongClickListener(v->{a.settings();return true;});brand.setOnFocusChangeListener((v,f)->brand.setBackground(panel(0x00000000,f?0xffe9edff:0x00000000,8)));logo=brand;
-  ImageView image=new ImageView(a);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setImageDrawable(new FireTvIcon());brand.addView(image,new LinearLayout.LayoutParams(dp(24),dp(28)));TextView name=a.text("Fire TV",13);name.setPadding(dp(6),0,0,0);brand.addView(name);nav.addView(brand,new LinearLayout.LayoutParams(dp(90),-1));
+  LinearLayout brand=new LinearLayout(a);brand.setGravity(Gravity.CENTER_VERTICAL);brand.setPadding(dp(3),0,dp(4),0);brand.setContentDescription("Onn Pro, open Proton VPN");identify(brand);brand.setFocusable(true);brand.setClickable(true);brand.setOnClickListener(v->a.launch("ch.protonvpn.android"));brand.setOnFocusChangeListener((v,f)->brand.setBackground(panel(0x00000000,f?0xffe9edff:0x00000000,8)));logo=brand;
+  ImageView image=new ImageView(a);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setImageDrawable(new OnTvIcon());brand.addView(image,new LinearLayout.LayoutParams(dp(24),dp(28)));TextView name=a.text("Onn Pro",14);name.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));name.setPadding(dp(6),0,0,0);brand.addView(name);nav.addView(brand,new LinearLayout.LayoutParams(dp(106),-1));
   LinearLayout dock=new LinearLayout(a);dock.setGravity(Gravity.CENTER_VERTICAL);dock.setPadding(dp(5),dp(4),dp(5),dp(4));dock.setBackground(panel(0xff242733,0x00000000,10));LinearLayout.LayoutParams dockParams=new LinearLayout.LayoutParams(0,dp(38),1);dockParams.setMargins(dp(12),0,dp(16),0);nav.addView(dock,dockParams);
-  String[] labels={"Cinema","Live TV","YouTube","Open Game Stream"};int[] colors={0xff29374d,0xff2462c6,0xffdc2943,0xff218f85};
-  Runnable[] actions={()->a.launch("local.ondemand"),()->a.iptv("home"),()->a.launch("com.amazon.firetv.youtube","com.google.android.youtube.tv","com.google.android.youtube"),()->a.launch("com.opengamestream.firetv","com.opengamestream.firetv.debug")};
+  String[] labels={"Cinema","Live TV","YouTube"};int[] colors={0xff29374d,0xff2462c6,0xffdc2943};
+  Runnable[] actions={()->a.launch("local.ondemand"),()->a.iptv("home"),()->a.launch("com.amazon.firetv.youtube","com.google.android.youtube.tv","com.google.android.youtube")};
   for(int i=0;i<apps.length;i++){final int color=colors[i];Button b=TvStyle.button(a,labels[i],actions[i]);identify(b);b.setTextSize(10);b.setSingleLine(true);b.setPadding(dp(6),0,dp(6),0);b.setCompoundDrawablePadding(dp(5));Drawable icon=new AppIcon(i);icon.setBounds(0,0,dp(14),dp(14));b.setCompoundDrawables(icon,null,null,null);b.setBackground(tile(color,false));b.setOnFocusChangeListener((v,f)->b.setBackground(tile(color,f)));apps[i]=b;LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(30),1);p.setMargins(dp(2),0,dp(2),0);dock.addView(b,p);}
   settings=new ImageButton(a);identify(settings);settings.setContentDescription("Settings");settings.setTag("home:settings");settings.setImageDrawable(new SettingsIcon());settings.setScaleType(ImageView.ScaleType.FIT_CENTER);settings.setPadding(dp(9),dp(9),dp(9),dp(9));settings.setFocusable(true);settings.setFocusableInTouchMode(true);settings.setBackground(panel(0xff1c1e28,0x00000000,9));settings.setOnFocusChangeListener((v,f)->settings.setBackground(panel(0xff1c1e28,f?0xffe9edff:0x00000000,9)));settings.setOnClickListener(v->a.settings());nav.addView(settings,new LinearLayout.LayoutParams(dp(34),dp(34)));
   LinearLayout content=new LinearLayout(a);LinearLayout.LayoutParams contentParams=new LinearLayout.LayoutParams(-1,0,1);contentParams.topMargin=dp(12);app.root.addView(content,contentParams);
@@ -41,7 +41,7 @@ final class HomeScreen {
  int darken(int c){return Color.rgb((int)(Color.red(c)*.75),(int)(Color.green(c)*.75),(int)(Color.blue(c)*.75));}
  void wireFocus(){
   logo.setNextFocusRightId(apps[0].getId());logo.setNextFocusDownId(video.getId());logo.setNextFocusUpId(logo.getId());
-  for(int i=0;i<apps.length;i++){apps[i].setNextFocusLeftId(i==0?logo.getId():apps[i-1].getId());apps[i].setNextFocusRightId(i==apps.length-1?settings.getId():apps[i+1].getId());apps[i].setNextFocusUpId(apps[i].getId());apps[i].setNextFocusDownId(i<4?video.getId():app.movieTrivia.getId());}
+  for(int i=0;i<apps.length;i++){apps[i].setNextFocusLeftId(i==0?logo.getId():apps[i-1].getId());apps[i].setNextFocusRightId(i==apps.length-1?settings.getId():apps[i+1].getId());apps[i].setNextFocusUpId(apps[i].getId());apps[i].setNextFocusDownId(video.getId());}
   settings.setNextFocusLeftId(apps[apps.length-1].getId());settings.setNextFocusRightId(settings.getId());settings.setNextFocusDownId(app.movieTrivia.getId());settings.setNextFocusUpId(settings.getId());
   video.setNextFocusUpId(apps[1].getId());video.setNextFocusLeftId(video.getId());video.setNextFocusRightId(app.movieTrivia.getId());video.setNextFocusDownId(app.weatherTicker.getId());
   app.movieTrivia.setNextFocusUpId(apps[apps.length-1].getId());app.movieTrivia.setNextFocusLeftId(video.getId());app.movieTrivia.setNextFocusRightId(app.movieTrivia.getId());app.movieTrivia.setNextFocusDownId(app.moviePhotos.getId());
@@ -64,3 +64,5 @@ final class HomeScreen {
   public void setAlpha(int alpha){}public void setColorFilter(ColorFilter filter){}public int getOpacity(){return PixelFormat.TRANSLUCENT;}
  }
 }
+
+

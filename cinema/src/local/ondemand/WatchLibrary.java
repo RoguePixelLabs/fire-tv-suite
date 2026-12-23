@@ -3,7 +3,7 @@ import android.content.*;import org.json.*;import java.util.*;
 /** Title-level recency and separate, reversible episode watched flags. No source URLs are stored. */
 final class WatchLibrary {
  static SharedPreferences prefs(Context c){return c.getSharedPreferences("watch-library",0);}
- static JSONObject title(JSONObject m,String type){JSONObject out=new JSONObject();try{for(String key:new String[]{"id","name","poster","background","releaseInfo","description"})out.put(key,m.optString(key));out.put("type",type);}catch(Exception ignored){}return out;}
+ static JSONObject title(JSONObject m,String type){JSONObject out=new JSONObject();try{for(String key:new String[]{"id","name","poster","background","releaseInfo","description"})out.put(key,m.optString(key));for(String k:new String[]{"genres","director","cast"})if(m.has(k))out.put(k,m.opt(k));out.put("type",type);}catch(Exception ignored){}return out;}
  static void started(Context c,JSONObject m,String type,String episode){if(m==null||m.optString("id").isEmpty())return;JSONObject item=title(m,type);try{item.put("updated",System.currentTimeMillis());item.put("lastEpisode",episode);prefs(c).edit().putString("title."+type+":"+m.optString("id"),item.toString()).apply();}catch(Exception ignored){}}
  static List<JSONObject> recent(Context c){List<JSONObject> out=new ArrayList<>();for(Map.Entry<String,?> entry:prefs(c).getAll().entrySet())if(entry.getKey().startsWith("title."))try{out.add(new JSONObject(String.valueOf(entry.getValue())));}catch(Exception ignored){}Collections.sort(out,(x,y)->Long.compare(y.optLong("updated"),x.optLong("updated")));return out;}
  static boolean watched(Context c,String id){return prefs(c).getBoolean("watched."+id,false);}

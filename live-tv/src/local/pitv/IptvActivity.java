@@ -30,19 +30,49 @@ public class IptvActivity extends Activity {
  TextView label(String s,int size){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(TvStyle.INK);return t;}
  void screen(String title,String subtitle){catalogReturn=null;playbackRoot=null;playbackGuide=null;guideOverPlayback=false;cableScreen=null;activeProgramGuide=null;dashboardScreen=false;stopChannelPreview();generation++;posterGeneration++;if(video!=null){video.stopPlayback();video=null;player=null;playingId="";}root=new LinearLayout(this);root.setOrientation(1);root.setPadding(dp(40),dp(24),dp(40),dp(16));root.setBackgroundColor(TvStyle.BG);setContentView(root);root.addView(label(title,30));TextView sub=label(subtitle,14);sub.setPadding(0,dp(8),0,dp(12));root.addView(sub);TvStyle.enter(root);}
  void go(Runnable next){if(current!=null)history.push(current);current=next;next.run();}
- void back(){if(catalogReturn!=null&&channelQueue==null){returnToCatalog();return;}if(guideOverPlayback){if(cableScreen!=null&&cableScreen.backPanel())return;fullScreenPlayback();return;}if(hasLivePlayback()){openGuide();return;}if(cableScreen!=null&&video==null&&cableScreen.backPanel())return;savePosition();if(dashboardScreen){finish();return;}if(!history.isEmpty()){current=history.pop();current.run();}else finish();}
+ void exitToLauncher(){
+  if(isFinishing())return;
+  // A direct remote shortcut may have launched the guide as the task root.
+  if(isTaskRoot())startActivity(new Intent(this,MainActivity.class)
+    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+  finish();
+ }
+ void back(){if(catalogReturn!=null&&channelQueue==null){returnToCatalog();return;}if(guideOverPlayback){if(cableScreen!=null&&cableScreen.backPanel())return;fullScreenPlayback();return;}if(hasLivePlayback()){openGuide();return;}if(cableScreen!=null&&video==null&&cableScreen.backPanel())return;savePosition();if(dashboardScreen){exitToLauncher();return;}if(!history.isEmpty()){current=history.pop();current.run();}else exitToLauncher();}
  Button button(String title,LinearLayout parent,Runnable action){Button b=TvStyle.button(this,title,action);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(40));p.bottomMargin=dp(5);parent.addView(b,p);return b;}
  void message(String s){new AlertDialog.Builder(this).setMessage(s).setPositiveButton("OK",null).show();}
  LinearLayout scroll(){ScrollView sv=new ScrollView(this);LinearLayout list=new LinearLayout(this);list.setOrientation(1);sv.addView(list);root.addView(sv,new LinearLayout.LayoutParams(-1,0,1));return list;}
- void load(Work w){int ticket=++generation;ProgressDialog wait=new ProgressDialog(this);wait.setMessage("Loading…");wait.setCancelable(true);wait.setOnCancelListener(d->generation++);wait.show();worker.submit(()->{try{Runnable result=w.run();runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){wait.dismiss();if(ticket==generation)result.run();}});}catch(Exception e){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){wait.dismiss();if(ticket==generation)message(e instanceof ProviderError?"Provider returned HTTP "+((ProviderError)e).code+". Try again or check provider access.":e instanceof java.net.SocketTimeoutException?"The provider timed out. Try again.":"Could not load this provider or playlist ("+e.getClass().getSimpleName()+"). Check the address, login and network.");}});}});}
+ void load(Work w){int ticket=++generation;ProgressDialog wait=new ProgressDialog(this);wait.setMessage("Loading…");wait.setCancelable(true);wait.setOnCancelListener(d->generation++);wait.show();worker.submit(()->{try{Runnable result=w.run();runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){wait.dismiss();if(ticket==generation)result.run();}});}catch(Exception e){runOnUiThread(()->{if(!isFinishing()&&!isDestroyed()){wait.dismiss();if(ticket==generation)message(e instanceof VpnRequired?catalogProblem(e):e instanceof ProviderError?"Provider returned HTTP "+((ProviderError)e).code+". Try again or check provider access.":e instanceof java.net.SocketTimeoutException?"The provider timed out. Try again.":"Could not load this provider or playlist ("+e.getClass().getSimpleName()+"). Check the address, login and network.");}});}});}
  String read(InputStream in) throws Exception {try(InputStream stream=in;ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=stream.read(b))!=-1){if(out.size()+n>16*1024*1024)throw new IOException("Response too large");out.write(b,0,n);}return new String(out.toByteArray(),"UTF-8");}}
- String fetch(String address) throws Exception {URL url=new URL(address);if(!url.getProtocol().equals("https")&&!url.getProtocol().equals("http"))throw new IOException();HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setConnectTimeout(15000);c.setReadTimeout(20000);c.setInstanceFollowRedirects(false);c.setRequestProperty("User-Agent","PiTV/0.2");try{int status=c.getResponseCode();if(status!=200)throw new ProviderError(status);return read(c.getInputStream());}finally{c.disconnect();}}
- String fetchLiveCatalog(String extra)throws Exception{HttpURLConnection c=(HttpURLConnection)new URL(api("get_live_streams",extra)).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setInstanceFollowRedirects(false);c.setRequestProperty("User-Agent","PiTV/0.3");try{if(c.getResponseCode()!=200)throw new ProviderError(c.getResponseCode());JSONArray result=new JSONArray();Set<String> fields=new HashSet<>(Arrays.asList("name","stream_id","stream_icon","category_id","epg_channel_id","epg_id","direct_url","container_extension","group","audio_languages","language","tvg-language","tv_archive","tv_archive_duration"));try(android.util.JsonReader reader=new android.util.JsonReader(new InputStreamReader(c.getInputStream(),"UTF-8"))){reader.beginArray();while(reader.hasNext()){JSONObject item=new JSONObject();reader.beginObject();while(reader.hasNext()){String key=reader.nextName();android.util.JsonToken token=reader.peek();if(fields.contains(key)&&(token==android.util.JsonToken.STRING||token==android.util.JsonToken.NUMBER))item.put(key,reader.nextString());else reader.skipValue();}reader.endObject();if(!item.optString("name").isEmpty())result.put(item);if(result.length()>100000)throw new IOException("Catalog channel limit exceeded");}reader.endArray();}return result.toString();}finally{c.disconnect();}}
+ static class VpnRequired extends IOException {}
+ InputStream catalogInput(String address,String type)throws Exception{
+  android.content.pm.PackageManager pm=getPackageManager();
+  if(pm.checkSignatures(getPackageName(),"local.ontvcatalog")!=android.content.pm.PackageManager.SIGNATURE_MATCH)
+   throw new IOException("Catalog companion unavailable");
+  Bundle args=new Bundle();args.putString("url",address);args.putString("type",type);
+  Bundle reply=getContentResolver().call(Uri.parse("content://local.ontvcatalog"),"fetch",null,args);
+  android.os.ParcelFileDescriptor pipe=reply==null?null:reply.getParcelable("pipe");
+  if(pipe==null)throw new IOException("Catalog service unavailable");
+  DataInputStream input=new DataInputStream(new BufferedInputStream(new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipe)));
+  try{
+   int code=input.readInt();
+   if(code==-1)throw new VpnRequired();
+   if(code!=200)throw new ProviderError(code);
+   return input;
+  }catch(Exception e){input.close();throw e;}
+ }
+ String fetch(String address) throws Exception {return read(catalogInput(address,"menu"));}
+ String catalogProblem(Exception e){
+  if(e instanceof VpnRequired)return "Connect Proton VPN to update listings. Saved lists are still available.";
+  if(e instanceof ProviderError)return "Provider returned HTTP "+((ProviderError)e).code+".";
+  if(e instanceof org.json.JSONException)return "The provider returned an unreadable list.";
+  return "Could not load this list ("+e.getClass().getSimpleName()+").";
+ }
+ String fetchLiveCatalog(String extra)throws Exception{try(InputStream stream=catalogInput(api("get_live_streams",extra),"channels")){JSONArray result=new JSONArray();Set<String> fields=new HashSet<>(Arrays.asList("name","stream_id","stream_icon","category_id","epg_channel_id","epg_id","direct_url","container_extension","group","audio_languages","language","tvg-language","tv_archive","tv_archive_duration"));try(android.util.JsonReader reader=new android.util.JsonReader(new InputStreamReader(stream,"UTF-8"))){reader.beginArray();while(reader.hasNext()){JSONObject item=new JSONObject();reader.beginObject();while(reader.hasNext()){String key=reader.nextName();android.util.JsonToken token=reader.peek();if(fields.contains(key)&&(token==android.util.JsonToken.STRING||token==android.util.JsonToken.NUMBER))item.put(key,reader.nextString());else reader.skipValue();}reader.endObject();if(!item.optString("name").isEmpty())result.put(item);if(result.length()>100000)throw new IOException("Catalog channel limit exceeded");}reader.endArray();}return result.toString();}}
  JSONArray shortSchedule(String id)throws Exception{JSONObject channel=new JSONObject().put("stream_id",id);if(liveSource!=null)for(int i=0;i<liveSource.length();i++){JSONObject entry=liveSource.optJSONObject(i);if(entry!=null&&id.equals(entry.optString("stream_id"))){channel=entry;break;}}return xmlListings(channel);}
  final Map<String,JSONArray> parsedCatalogs=new ConcurrentHashMap<>();
  String parsedCatalogKey(String action,String extra){return favoriteKey()+":"+action+extra;}
  JSONArray cachedArray(String action,String extra)throws Exception{String key=parsedCatalogKey(action,extra);JSONArray found=parsedCatalogs.get(key);if(found!=null)return found;JSONArray data=new JSONArray(cachedApi(action,extra));if(parsedCatalogs.size()>=12)parsedCatalogs.clear();parsedCatalogs.put(key,data);return data;}
- String cachedApi(String action,String extra)throws Exception{String key="catalog_"+favoriteKey()+"_"+Integer.toHexString((action+extra).hashCode());String stale=null;try{String record=store.get(key);if(record!=null){JSONObject saved=new JSONObject(record);stale=saved.getString("body");if(GuideSnapshot.fresh(saved.optLong("saved"),System.currentTimeMillis()))return stale;}}catch(Exception ignored){}try{String body=action.equals("get_live_streams")?fetchLiveCatalog(extra):fetch(api(action,extra));new JSONArray(body);JSONObject saved=new JSONObject();saved.put("saved",System.currentTimeMillis());saved.put("body",body);try{store.put(key,saved.toString());}catch(Exception ignored){}return body;}catch(Exception e){if(stale!=null)return stale;throw e;}}
+ String cachedApi(String action,String extra)throws Exception{String key="catalog_"+favoriteKey()+"_"+Integer.toHexString((action+extra).hashCode());String stale=null;try{String record=store.get(key);if(record!=null){JSONObject saved=new JSONObject(record);stale=saved.getString("body");if(GuideSnapshot.fresh(saved.optLong("saved"),System.currentTimeMillis()))return stale;}}catch(Exception ignored){}try{String body=action.equals("get_live_streams")?fetchLiveCatalog(extra):fetch(api(action,extra));if(action.endsWith("_info"))new JSONObject(body);else new JSONArray(body);JSONObject saved=new JSONObject();saved.put("saved",System.currentTimeMillis());saved.put("body",body);try{store.put(key,saved.toString());}catch(Exception ignored){}return body;}catch(Exception e){if(stale!=null)return stale;throw e;}}
  String enc(String s){try{return URLEncoder.encode(s,"UTF-8").replace("+","%20");}catch(Exception e){throw new IllegalArgumentException();}}
  String api(String action,String extra){return server+"/player_api.php?username="+enc(user)+"&password="+enc(password)+(action.isEmpty()?"":"&action="+action)+extra;}
  String stream(String type,String id,String ext){if(!id.matches("[0-9]+"))throw new IllegalArgumentException();if(!ext.matches("[A-Za-z0-9]{1,8}"))ext="mp4";return server+"/"+type+"/"+enc(user)+"/"+enc(password)+"/"+id+"."+ext;}
@@ -50,18 +80,83 @@ public class IptvActivity extends Activity {
  String languageChoice(){return getSharedPreferences("channel-language",0).getString("selected","en");} String languageLabel(){return ChannelLanguage.label(languageChoice());} boolean englishOnly(){return languageChoice().equals("en");}
  String languageRule(JSONObject item){String id=item.optString("stream_id",item.optString("direct_url",item.optString("name")));try{byte[] bytes=java.security.MessageDigest.getInstance("SHA-256").digest(id.getBytes("UTF-8"));return favoriteKey()+"_"+languageChoice()+"_"+android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP);}catch(Exception e){return favoriteKey()+"_"+id.hashCode();}}
  Map<String,String> languageGroups=new HashMap<>();
- void cacheLanguageGroups(JSONArray cats){try{store.put("language-groups_"+favoriteKey(),cats.toString());}catch(Exception ignored){}for(int i=0;i<cats.length();i++){JSONObject c=cats.optJSONObject(i);if(c!=null)languageGroups.put(c.optString("category_id"),c.optString("category_name"));}}
+ void cacheLanguageGroups(JSONArray cats){try{String k="language-groups_"+favoriteKey(),body=cats.toString();if(!body.equals(store.get(k)))store.put(k,body);}catch(Exception ignored){}for(int i=0;i<cats.length();i++){JSONObject c=cats.optJSONObject(i);if(c!=null)languageGroups.put(c.optString("category_id"),c.optString("category_name"));}}
  int channelLanguage(JSONObject item){return ChannelLanguage.classify(item.optString("name"),item.optString("group",languageGroups.get(item.optString("category_id"))),item.optString("audio_languages",item.optString("language",item.optString("tvg-language"))));}
  boolean adultChannel(JSONObject item){return AdultGroups.matches(item.optString("group",languageGroups.get(item.optString("category_id"))));}
  boolean channelVisible(JSONObject item){if(liveGroup.equals("@adults"))return velvetUnlocked&&adultChannel(item);if(adultChannel(item))return false;if(getSharedPreferences("hidden-channels",0).getBoolean(hiddenKey(item),false))return false;if(languageChoice().equals("all"))return true;int rule=getSharedPreferences("channel-language",0).getInt(languageRule(item),0);return rule!=0?rule==1:ChannelLanguage.matches(item.optString("name"),item.optString("group",languageGroups.get(item.optString("category_id"))),item.optString("audio_languages",item.optString("language",item.optString("tvg-language"))),languageChoice());}
- JSONArray languageChannels(JSONArray source){JSONArray out=new JSONArray();for(int i=0;i<source.length();i++){JSONObject item=source.optJSONObject(i);if(item!=null&&channelVisible(item)&&!item.optString("name").trim().matches("^#{2,}.*"))out.put(item);}return out;}
+ JSONArray languageChannels(JSONArray source){
+  final String account=favoriteKey(),language=languageChoice();
+  final Map<String,?> hidden=getSharedPreferences("hidden-channels",0).getAll();
+  final Map<String,?> rules=getSharedPreferences("channel-language",0).getAll();
+  final boolean custom=rules.keySet().stream().anyMatch(k->k.startsWith(account+"_"+language+"_"));
+  final Map<String,Boolean> protectedGroups=new HashMap<>();
+  JSONArray out=new JSONArray();
+  for(int i=0;i<source.length();i++){
+   JSONObject item=source.optJSONObject(i);if(item==null)continue;
+   String name=item.optString("name");if(name.trim().startsWith("##"))continue;
+   if(liveGroup.equals("@adults")){if(velvetUnlocked&&adultChannel(item))out.put(item);continue;}
+   String group=item.optString("group",languageGroups.get(item.optString("category_id")));
+   if(protectedGroups.computeIfAbsent(group,AdultGroups::matches))continue;
+   if(!hidden.isEmpty()&&Boolean.TRUE.equals(hidden.get(account+"_"+item.optString("stream_id",name))))continue;
+   if(!language.equals("all")){
+    Object rule=custom?rules.get(languageRule(item)):null;
+    if(rule instanceof Integer&&(Integer)rule!=0){if((Integer)rule!=1)continue;}
+    else if(!ChannelLanguage.matches(name,group,item.optString("audio_languages",item.optString("language",item.optString("tvg-language"))),language))continue;
+   }
+   out.put(item);
+  }
+  return out;
+ }
  void languageSettings(Runnable refresh){int selected=0;for(int i=0;i<ChannelLanguage.CODES.length;i++)if(ChannelLanguage.CODES[i].equals(languageChoice()))selected=i;new AlertDialog.Builder(this).setTitle("Channel language").setSingleChoiceItems(ChannelLanguage.NAMES,selected,(d,index)->{getSharedPreferences("channel-language",0).edit().putString("selected",ChannelLanguage.CODES[index]).apply();d.dismiss();refresh.run();}).setNegativeButton("Cancel",null).show();}
 
  Button languageButton(LinearLayout parent,Runnable refresh){return button(languageLabel()+" ▾",parent,()->languageSettings(refresh));}
  void channelLanguageOptions(JSONObject item,Runnable refresh){int classification=channelLanguage(item);new AlertDialog.Builder(this).setTitle("Language / "+item.optString("name")).setMessage("Provider classification: "+(channelVisible(item)?"Matches "+languageLabel():"Not matched to "+languageLabel())+". Overrides apply to this channel in the selected language filter, including the guide and channel switching.").setPositiveButton("Always show",(d,w)->{getSharedPreferences("channel-language",0).edit().putInt(languageRule(item),1).apply();refresh.run();}).setNeutralButton("Always hide",(d,w)->{getSharedPreferences("channel-language",0).edit().putInt(languageRule(item),-1).apply();refresh.run();}).setNegativeButton("Automatic",(d,w)->{getSharedPreferences("channel-language",0).edit().remove(languageRule(item)).apply();refresh.run();}).show();}
  void menu(){screen("Television settings","Provider connections and guide sources");LinearLayout list=scroll();Button first=null;if(store.contains("login")){first=button("Continue saved connection",list,()->resumeSaved());button("Forget saved connection",list,()->{store.remove("login");menu();});}Button connect=button("Xtream Codes",list,()->go(()->form(true)));button("M3U playlist URL",list,()->go(()->form(false)));button("Open M3U file",list,()->{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("*/*");i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,20);});button("Explore demo library",list,()->{demo=true;favorites=new JSONArray();go(()->library());});languageButton(list,()->menu());button("XMLTV guide source",list,()->guideSettings());button("Back",list,()->back());(first==null?connect:first).requestFocus();}
  EditText input(String hint,boolean secret){EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);e.setTextColor(Color.WHITE);e.setHintTextColor(Color.LTGRAY);e.setInputType(secret?129:hint.contains("URL")?17:1);root.addView(e,new LinearLayout.LayoutParams(-1,dp(52)));return e;}
- void form(boolean xtream){screen(xtream?"Xtream Codes":"M3U playlist","Use HTTPS when available. HTTP sends login and playlist details without encryption.");EditText address=input(xtream?"Server URL (include https:// or http://)":"M3U playlist URL",false);EditText username=xtream?input("Username",false):null;EditText pass=xtream?input("Password",true):null;CheckBox remember=new CheckBox(this);remember.setText("Remember this connection securely");remember.setTextColor(Color.WHITE);remember.setChecked(true);root.addView(remember);button("Connect",root,()->{String url=address.getText().toString().trim();try{URI parsed=new URI(url);if(parsed.getHost()==null||parsed.getRawUserInfo()!=null||(!"https".equals(parsed.getScheme())&&!"http".equals(parsed.getScheme())))throw new Exception();if(xtream&&(parsed.getQuery()!=null||parsed.getFragment()!=null))throw new Exception();}catch(Exception ex){message("Enter a complete HTTP or HTTPS address. For Xtream, use the server base address, not a playlist link.");return;}demo=false;m3uMode=!xtream;if(!xtream){server=url;user="";password="";}previousIndex=-1;previousQueue=null;if(xtream){server=url.replaceAll("/+$","");user=username.getText().toString();password=pass.getText().toString();if(user.isEmpty()||password.isEmpty()){message("Enter both username and password.");return;}load(()->{JSONObject auth=new JSONObject(fetch(api("","")));JSONObject info=auth.optJSONObject("user_info");if(info==null||!"1".equals(info.optString("auth")))throw new IOException();return ()->{loadFavorites();if(remember.isChecked())saveLogin("xtream",server);else store.remove("login");go(()->library());};});}else{load(()->{List<Playlist.Entry> entries=Playlist.parse(fetch(url),url);return ()->{playlist=entries;loadFavorites();if(remember.isChecked())saveLogin("m3u",url);else store.remove("login");go(()->playlistGroups());};});}});button("Back",root,()->back());address.requestFocus();}
+ void form(boolean xtream){screen(xtream?"Xtream Codes":"M3U playlist","Use HTTPS when available. HTTP sends login and playlist details without encryption.");EditText address=input(xtream?"Server URL (include https:// or http://)":"M3U playlist URL",false);EditText username=xtream?input("Username",false):null;EditText pass=xtream?input("Password",true):null;CheckBox remember=new CheckBox(this);remember.setText("Remember this connection securely");remember.setTextColor(Color.WHITE);remember.setChecked(true);root.addView(remember);Button connectButton=button("Connect",root,()->{String url=address.getText().toString().trim();try{URI parsed=new URI(url);if(parsed.getHost()==null||parsed.getRawUserInfo()!=null||(!"https".equals(parsed.getScheme())&&!"http".equals(parsed.getScheme())))throw new Exception();if(xtream&&(parsed.getQuery()!=null||parsed.getFragment()!=null))throw new Exception();}catch(Exception ex){message("Enter a complete HTTP or HTTPS address. For Xtream, use the server base address, not a playlist link.");return;}demo=false;m3uMode=!xtream;if(!xtream){server=url;user="";password="";}previousIndex=-1;previousQueue=null;if(xtream){server=url.replaceAll("/+$","");user=username.getText().toString();password=pass.getText().toString();if(user.isEmpty()||password.isEmpty()){message("Enter both username and password.");return;}load(()->{JSONObject auth=new JSONObject(fetch(api("","")));JSONObject info=auth.optJSONObject("user_info");if(info==null||!"1".equals(info.optString("auth")))throw new IOException();return ()->{loadFavorites();if(remember.isChecked())saveLogin("xtream",server);else store.remove("login");store.remove("xtreamDraft");go(()->library());};});}else{load(()->{List<Playlist.Entry> entries=Playlist.parse(fetch(url),url);return ()->{playlist=entries;loadFavorites();if(remember.isChecked())saveLogin("m3u",url);else store.remove("login");go(()->playlistGroups());};});}});if(xtream){
+ try{
+  String saved=store.get("xtreamDraft");
+  if(saved!=null){
+   JSONObject draft=new JSONObject(saved);
+   address.setText(draft.getString("address"));username.setText(draft.getString("username"));
+   if(!draft.optString("password","").isEmpty()){
+    pass.setText(draft.getString("password"));
+    android.text.TextWatcher clearSaved=new android.text.TextWatcher(){
+     boolean saved=true;
+     public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+     public void onTextChanged(CharSequence s,int start,int before,int count){}
+     public void afterTextChanged(android.text.Editable s){if(saved){saved=false;pass.setText("");}}
+    };
+    address.addTextChangedListener(clearSaved);username.addTextChangedListener(clearSaved);
+   }
+  }
+ }catch(Exception ignored){message("Unable to read saved draft");}
+ button("Save login offline",root,()->{
+  try{
+   String base=address.getText().toString().trim(),account=username.getText().toString().trim();
+   URI uri=new URI(base);
+   if(uri.getHost()==null||uri.getRawUserInfo()!=null||uri.getQuery()!=null||uri.getFragment()!=null||!("https".equals(uri.getScheme())||"http".equals(uri.getScheme()))||account.isEmpty()){message("Enter a server URL and username.");return;}
+   String secret=pass.getText().toString();if(secret.isEmpty()){message("Enter a password to save this login.");return;}store.put("xtreamDraft",new JSONObject().put("address",base).put("username",account).put("password",secret).toString());
+   android.widget.Toast.makeText(this,"Login saved on this device. Select Connect when ready.",android.widget.Toast.LENGTH_SHORT).show();
+  }catch(Exception ex){message("Could not save draft.");}
+ });
+ if(store.contains("xtreamDraft"))button("Use saved login on this server",root,()->{
+ try{
+  String target=address.getText().toString().trim();
+  URI uri=new URI(target);
+  if(!target.matches("https?://[a-zA-Z0-9.-]+(:[0-9]{1,5})?/?")||uri.getHost()==null||uri.getPort()>65535){message("Enter a server address only.");return;}
+  JSONObject original=new JSONObject(store.get("xtreamDraft"));
+  if(!original.getString("username").equals(username.getText().toString())||original.optString("password").isEmpty()){message("Reopen the saved draft first.");return;}
+  new AlertDialog.Builder(this).setTitle("Confirm alternate server").setMessage("Send the saved login to "+target+"?"+("http".equals(uri.getScheme())?" HTTP does not encrypt your credentials.":""))
+   .setNegativeButton("Cancel",null).setPositiveButton("Sign in",(d,w)->{
+    if(!target.equals(address.getText().toString().trim()))return;
+    pass.setText(original.optString("password"));connectButton.performClick();
+   }).show();
+ }catch(Exception e){message("Check the address and saved login.");}
+});
+button("Clear saved draft",root,()->{store.remove("xtreamDraft");address.setText("");username.setText("");pass.setText("");});
+}
+button("Back",root,()->back());address.requestFocus();}
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request==20&&result==RESULT_OK&&data!=null){Uri uri=data.getData();load(()->{List<Playlist.Entry> entries=Playlist.parse(read(getContentResolver().openInputStream(uri)),null);return ()->{playlist=entries;m3uMode=true;loadFavorites();go(()->playlistGroups());};});}}
  void library(){String section=requestedSection;requestedSection="home";if(section.equals("vod")||section.equals("series")){categories(section);return;}if(section.equals("favorites")){go(()->favoriteScreen());return;}if(section.equals("resume")){resumeTitle();return;}openLive(section.equals("guide"));}
  String normalTvGroup(){String saved=getPreferences(0).getString("normalTvGroup_"+favoriteKey(),"");if(!saved.isEmpty()&&languageGroups.containsKey(saved)&&!AdultGroups.matches(languageGroups.get(saved)))return saved;String bestId="";int best=-1;for(Map.Entry<String,String> entry:languageGroups.entrySet()){String name=entry.getValue();if(AdultGroups.matches(name)||!ChannelLanguage.matches("",name,"",languageChoice()))continue;String upper=name.toUpperCase(Locale.ROOT);int score=1+(upper.contains("GENERAL")?30:0)+(upper.contains("ENTERTAINMENT")?15:0)+(upper.matches("^(US|USA|UNITED STATES).*" )?10:0)-(upper.contains("4K")?5:0);if(score>best){best=score;bestId=entry.getKey();}}return bestId;}
@@ -80,8 +175,8 @@ public class IptvActivity extends Activity {
  CableGuideScreen cableScreen;JSONArray liveSource;String liveGroup="",liveGroupName="All channels";int liveSelection=0;ExecutorService guideWorker=Executors.newSingleThreadExecutor();Dialog programGuideDialog;ProgramGuideView activeProgramGuide;JSONArray guideSourceCache;boolean guideRefreshing=false;boolean guideOpening=false;String guideModelKey="";List<GuideModel.Channel> guideModelCache;
  GuidePreview guidePreview;VideoView channelPreview;String previewUrl="";Handler previewHandler=new Handler();Runnable previewTune;
  void stopChannelPreview(){if(guidePreview!=null){guidePreview.suspend();guidePreview=null;}if(previewTune!=null)previewHandler.removeCallbacks(previewTune);if(channelPreview!=null){channelPreview.stopPlayback();channelPreview=null;}previewUrl="";}
- String channelAddress(JSONObject item){return item.has("direct_url")?item.optString("direct_url"):stream("live",item.optString("stream_id"),"m3u8");}
- void liveChannels(JSONArray source){liveSource=source;if(playbackRoot!=null&&playbackGuide!=null){playbackGuide.bindSource(source);if(hasLivePlayback())showPlayingGuide(source);else{cableScreen=playbackGuide;guidePreview=cableScreen.preview;activeProgramGuide=cableScreen.grid;dashboardScreen=true;cableScreen.gridFocus();}refreshGuideInBackground();return;}screen("Television","");dashboardScreen=true;cableScreen=new CableGuideScreen(this,source);playbackGuide=cableScreen;playbackRoot=new FrameLayout(this);playbackRoot.addView(cableScreen,new FrameLayout.LayoutParams(-1,-1));cableScreen.getViewTreeObserver().addOnGlobalLayoutListener(this::placeGuidePlayer);setContentView(playbackRoot);refreshGuideInBackground();}
+ String channelAddress(JSONObject item){return item.has("direct_url")?item.optString("direct_url"):stream("live",item.optString("stream_id"),"ts");}
+ void liveChannels(JSONArray source){liveSource=source;if(playbackRoot!=null&&playbackGuide!=null){playbackGuide.bindSource(source);if(hasLivePlayback())showPlayingGuide(source);else{cableScreen=playbackGuide;guidePreview=cableScreen.preview;activeProgramGuide=cableScreen.grid;dashboardScreen=true;cableScreen.gridFocus();}refreshGuideInBackground();return;}screen("Television","");dashboardScreen=true;cableScreen=new CableGuideScreen(this,source);playbackGuide=cableScreen;playbackRoot=new FrameLayout(this);playbackRoot.addView(cableScreen,new FrameLayout.LayoutParams(-1,-1));cableScreen.getViewTreeObserver().addOnGlobalLayoutListener(this::placeGuidePlayer);setContentView(playbackRoot);if(!measuredGuide){measuredGuide=true;playbackRoot.post(()->android.util.Log.i("OnTvGuide","Guide ready ms "+(android.os.SystemClock.elapsedRealtime()-launchTime)));}refreshGuideInBackground();}
  void refreshGuideInBackground(){startSupplement();if(guideRefreshing||!forceGuideRefresh&&GuideSnapshot.guideFresh(guideLoaded,System.currentTimeMillis()))return;guideRefreshing=true;guideWorker.submit(()->{try{loadXmlGuide();runOnUiThread(()->{guideRefreshing=false;if(isFinishing()||isDestroyed())return;if(cableScreen!=null)cableScreen.refreshSchedules();if(guideModelCache!=null&&guideSourceCache!=null){for(GuideModel.Channel item:guideModelCache)item.programs=lazyPrograms(guideSourceCache.optJSONObject(item.sourceIndex));if(activeProgramGuide!=null){activeProgramGuide.notifySelection();activeProgramGuide.invalidate();}}if(player!=null&&channelQueue!=null)updateNowNext();});}catch(Exception ignored){runOnUiThread(()->guideRefreshing=false);}});}
  void itemScreen(String kind,JSONArray data){if(kind.equals("live")){liveChannels(data);return;}screen(title(kind),data.length()+" titles • Select for details, playback and favorites");EditText search=input("Search titles",false);GridView grid=new GridView(this);grid.setNumColumns(kind.equals("live")?4:5);grid.setHorizontalSpacing(dp(10));grid.setVerticalSpacing(dp(10));grid.setPadding(dp(4),dp(4),dp(4),dp(4));grid.setSelector(TvStyle.shape(this,0x00000000,TvStyle.AMBER));grid.setDrawSelectorOnTop(true);root.addView(grid,new LinearLayout.LayoutParams(-1,0,1));ArrayList<Integer> visible=new ArrayList<>();int ticket=posterGeneration;BaseAdapter adapter=new BaseAdapter(){public int getCount(){return visible.size();}public Object getItem(int pos){return data.optJSONObject(visible.get(pos));}public long getItemId(int pos){return visible.get(pos);}public View getView(int pos,View recycled,android.view.ViewGroup parent){JSONObject item=(JSONObject)getItem(pos);LinearLayout card=new LinearLayout(IptvActivity.this);card.setOrientation(1);card.setPadding(dp(8),dp(8),dp(8),dp(8));card.setBackground(TvStyle.shape(IptvActivity.this,TvStyle.PANEL,0xff354047));ImageView image=new ImageView(IptvActivity.this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setBackgroundColor(0xff2f3b41);card.addView(image,new LinearLayout.LayoutParams(-1,dp(kind.equals("live")?64:145)));TextView name=label((isFavorite(kind,item)?"★ ":"")+item.optString("name","Untitled"),14);name.setMaxLines(2);name.setMinLines(2);card.addView(name);String url=item.optString(kind.equals("live")?"stream_icon":"cover",item.optString("stream_icon"));image.setTag(url);android.graphics.Bitmap cached=images.get(url);if(cached!=null)image.setImageBitmap(cached);else if(url.startsWith("http")){artwork.submit(()->{try{if(ticket!=posterGeneration)return;android.graphics.Bitmap bitmap=poster(url);if(bitmap==null)return;images.put(url,bitmap);runOnUiThread(()->{if(ticket==posterGeneration&&url.equals(image.getTag()))image.setImageBitmap(bitmap);});}catch(Exception ignored){}});}return card;}};grid.setAdapter(adapter);Runnable filter=()->{visible.clear();String q=search.getText().toString().toLowerCase(Locale.ROOT);for(int i=0;i<data.length();i++){JSONObject item=data.optJSONObject(i);if(item!=null&&!item.optString("name").trim().matches("^#{2,}.*")&&item.optString("name").toLowerCase(Locale.ROOT).contains(q))visible.add(i);}adapter.notifyDataSetChanged();};search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int a){}public void onTextChanged(CharSequence s,int st,int before,int count){filter.run();}public void afterTextChanged(android.text.Editable e){}});grid.setOnItemClickListener((parent,v,pos,id)->{int index=visible.get(pos);itemOptions(kind,data.optJSONObject(index),data,index);});filter.run();grid.requestFocus();grid.setSelection(0);}
  android.graphics.Bitmap poster(String address)throws Exception{HttpURLConnection c=(HttpURLConnection)new URL(address).openConnection();c.setConnectTimeout(5000);c.setReadTimeout(5000);try{if(c.getResponseCode()!=200)return null;byte[] bytes;try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>2*1024*1024)return null;out.write(b,0,n);}bytes=out.toByteArray();}android.graphics.BitmapFactory.Options options=new android.graphics.BitmapFactory.Options();options.inJustDecodeBounds=true;android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);options.inSampleSize=1;while(options.outWidth/options.inSampleSize>400||options.outHeight/options.inSampleSize>500)options.inSampleSize*=2;options.inJustDecodeBounds=false;return android.graphics.BitmapFactory.decodeByteArray(bytes,0,bytes.length,options);}finally{c.disconnect();}}
@@ -106,7 +201,63 @@ public class IptvActivity extends Activity {
  String favoriteKey(){String identity=server+"\n"+user;if(identity.equals(accountIdentity)&&!accountKey.isEmpty())return accountKey;try{byte[] hash=java.security.MessageDigest.getInstance("SHA-256").digest((server+"\n"+user).getBytes("UTF-8"));StringBuilder out=new StringBuilder("favorites_");for(byte b:hash)out.append(String.format("%02x",b&255));accountIdentity=identity;accountKey=out.toString();return accountKey;}catch(Exception e){throw new IllegalStateException();}}
  void loadFavorites(){try{languageGroups.clear();String groups=store.get("language-groups_"+favoriteKey());if(groups!=null){JSONArray cached=new JSONArray(groups);for(int i=0;i<cached.length();i++){JSONObject cat=cached.optJSONObject(i);if(cat!=null)languageGroups.put(cat.optString("category_id"),cat.optString("category_name"));}}String saved=store.get(favoriteKey());favorites=saved==null?new JSONArray():new JSONArray(saved);}catch(Exception e){favorites=new JSONArray();message("Saved favorites could not be read on this device.");}}
  void saveLogin(String mode,String address){try{JSONObject obj=new JSONObject();obj.put("mode",mode);obj.put("address",address);if(mode.equals("xtream")){obj.put("username",user);obj.put("password",password);}store.put("login",obj.toString());}catch(Exception e){message("Connected, but the login could not be saved securely. It will last for this session only.");}}
- void resumeSaved(){try{JSONObject saved=new JSONObject(store.get("login"));demo=false;m3uMode=saved.optString("mode").equals("m3u");if(m3uMode){String url=saved.getString("address");server=url;user="";password="";load(()->{List<Playlist.Entry> entries=Playlist.parse(fetch(url),url);return ()->{playlist=entries;m3uMode=true;loadFavorites();go(()->playlistGroups());};});}else{server=saved.getString("address");user=saved.getString("username");password=saved.getString("password");loadFavorites();go(()->library());}}catch(Exception e){message("The saved connection could not be opened. Forget it and enter the connection again.");}}
+ void mark(String stage){android.util.Log.i("OnTvGuide",stage+" ms "+(android.os.SystemClock.elapsedRealtime()-launchTime));} final long launchTime=android.os.SystemClock.elapsedRealtime();
+ boolean measuredGuide;
+ void openSavedHome(){
+  mark("login");final int token=generation;
+  final String account=favoriteKey();
+  final String group=getPreferences(0).getString("liveGroup_"+account,null);
+  if(group==null||group.startsWith("@")||group.isEmpty()&&!getPreferences(0).getBoolean("explicitAll_"+account,false)){
+   loadFavorites();go(()->library());return;
+  }
+  final String extra=group.isEmpty()?"":"&category_id="+enc(group);
+  final String key="catalog_"+account+"_"+Integer.toHexString(("get_live_streams"+extra).hashCode());
+  worker.submit(()->{
+   JSONArray prior=null;long timestamp=0;
+   try{
+    String record=store.get(key);mark("decrypt");
+    if(record!=null){
+     JSONObject cached=new JSONObject(record);
+     prior=new JSONArray(cached.getString("body"));timestamp=cached.optLong("saved");
+    }
+   }catch(Exception ignored){}
+   mark("read");final JSONArray list=prior;final long saved=timestamp;
+   runOnUiThread(()->{
+    if(token!=generation||isFinishing()||isDestroyed()||!account.equals(favoriteKey()))return;
+    loadFavorites();
+    mark("favorites");if(list==null||list.length()==0||languageGroups.isEmpty()||!group.isEmpty()&&(!languageGroups.containsKey(group)||AdultGroups.matches(languageGroups.get(group)))){
+     go(()->library());return;
+    }
+    requestedSection="home";liveGroup=group;
+    liveGroupName=getPreferences(0).getString("liveGroupName_"+account,"All channels");
+    parsedCatalogs.put(parsedCatalogKey("get_live_streams",extra),list);
+    current=()->liveChannels(list);liveChannels(list);
+    android.util.Log.i("OnTvGuide","Saved group restored");
+    if(!GuideSnapshot.guideFresh(saved,System.currentTimeMillis())){
+     final CableGuideScreen shown=cableScreen;
+     shown.postDelayed(()->{
+      if(foreground!=this||isDestroyed()||isFinishing()||shown!=cableScreen||!account.equals(favoriteKey())||!group.equals(liveGroup))return;
+      worker.submit(()->{
+       try{
+        String body=fetchLiveCatalog(extra);
+        JSONArray fresh=new JSONArray(body);
+        if(fresh.length()==0||!account.equals(favoriteKey()))return;
+        store.put(key,new JSONObject().put("saved",System.currentTimeMillis()).put("body",body).toString());
+        runOnUiThread(()->{
+         if(isDestroyed()||isFinishing()||!account.equals(favoriteKey()))return;
+         parsedCatalogs.put(parsedCatalogKey("get_live_streams",extra),fresh);
+         if(foreground==this&&shown==cableScreen&&liveSource==list&&group.equals(liveGroup)&&!hasLivePlayback()&&!shown.catalogActive&&!shown.groupsOpen&&shown.grid.hasFocus()&&!body.equals(list.toString())){
+          liveSource=fresh;current=()->liveChannels(fresh);shown.bindSource(fresh);
+         }
+        });
+       }catch(Exception ignored){}
+      });
+     },1500);
+    }
+   });
+  });
+ }
+ void resumeSaved(){try{JSONObject saved=new JSONObject(store.get("login"));demo=false;m3uMode=saved.optString("mode").equals("m3u");if(m3uMode){String url=saved.getString("address");server=url;user="";password="";load(()->{List<Playlist.Entry> entries=Playlist.parse(fetch(url),url);return ()->{playlist=entries;m3uMode=true;loadFavorites();go(()->playlistGroups());};});}else{server=saved.getString("address");user=saved.getString("username");password=saved.getString("password");if(requestedSection.equals("home"))openSavedHome();else{loadFavorites();go(()->library());}}}catch(Exception e){message("The saved connection could not be opened. Forget it and enter the connection again.");}}
  String itemId(String kind,JSONObject item){return item.optString(kind.equals("series")?"series_id":"stream_id");}
  boolean isFavorite(String kind,JSONObject item){String id=itemId(kind,item);for(int i=0;i<favorites.length();i++){JSONObject f=favorites.optJSONObject(i);if(f!=null&&kind.equals(f.optString("kind"))&&id.equals(f.optString("id")))return true;}return false;}
  void toggleFavorite(String kind,JSONObject item){if(demo){message("Favorites are saved when you connect a provider.");return;}try{JSONArray next=new JSONArray();boolean removed=false;String id=itemId(kind,item);for(int i=0;i<favorites.length();i++){JSONObject f=favorites.getJSONObject(i);if(kind.equals(f.optString("kind"))&&id.equals(f.optString("id")))removed=true;else next.put(f);}if(!removed){JSONObject f=new JSONObject();f.put("kind",kind);f.put("id",id);f.put("item",item);next.put(f);}store.put(favoriteKey(),next.toString());favorites=next;Toast.makeText(this,removed?"Removed from favorites":"Added to favorites",Toast.LENGTH_SHORT).show();current.run();}catch(Exception e){message("Could not save this favorite securely.");}}
@@ -118,7 +269,7 @@ public class IptvActivity extends Activity {
  void saveRecentChannel(){if(demo||channelQueue==null||channelIndex<0)return;try{JSONObject item=channelQueue.getJSONObject(channelIndex);if(adultChannel(item)&&!velvetUnlocked){requestVelvet();return;}String id=item.optString("stream_id",item.optString("name"));JSONArray saved;try{saved=new JSONArray(store.get("recent_"+favoriteKey()));}catch(Exception e){saved=new JSONArray();}JSONArray result=new JSONArray();result.put(item);for(int i=0;i<saved.length()&&result.length()<20;i++){JSONObject old=saved.optJSONObject(i);if(old!=null&&!id.equals(old.optString("stream_id",old.optString("name"))))result.put(old);}store.put("recent_"+favoriteKey(),result.toString());}catch(Exception ignored){}}
  void rememberChannel(){if(channelQueue!=null&&channelIndex>=0){previousQueue=channelQueue;previousIndex=channelIndex;}}
  void recallChannel(){if(previousQueue==null||previousIndex<0){Toast.makeText(this,"No previous channel yet",0).show();return;}JSONArray q=previousQueue;int i=previousIndex;rememberChannel();channelQueue=q;channelIndex=i;current=()->playChannel();current.run();}
- void playChannel(){saveRecentChannel();episodeQueue=null;episodeIndex=-1;try{JSONObject item=channelQueue.getJSONObject(channelIndex);if(adultChannel(item)&&!velvetUnlocked){requestVelvet();return;}String id=item.getString("stream_id");if(playingSourceQueue!=channelQueue||guideOverPlayback){playingGroup=liveGroup;playingGroupName=liveGroupName;}playingSourceQueue=channelQueue;playingId=id;liveSelection=channelIndex;play(String.format(Locale.ROOT,"CH %03d  /  %s",channelIndex+1,item.optString("name","Channel")),item.has("direct_url")?item.getString("direct_url"):stream("live",id,"m3u8"));playingId=id;}catch(Exception e){message("This channel could not be opened.");}}
+ void playChannel(){saveRecentChannel();episodeQueue=null;episodeIndex=-1;try{JSONObject item=channelQueue.getJSONObject(channelIndex);if(adultChannel(item)&&!velvetUnlocked){requestVelvet();return;}String id=item.getString("stream_id");if(playingSourceQueue!=channelQueue||guideOverPlayback){playingGroup=liveGroup;playingGroupName=liveGroupName;}playingSourceQueue=channelQueue;playingId=id;liveSelection=channelIndex;play(String.format(Locale.ROOT,"CH %03d  /  %s",channelIndex+1,item.optString("name","Channel")),item.has("direct_url")?item.getString("direct_url"):stream("live",id,"ts"));playingId=id;}catch(Exception e){message("This channel could not be opened.");}}
  void changeChannel(int delta){if(channelQueue==null||channelQueue.length()<2){Toast.makeText(this,"No other channels in this list",0).show();return;}rememberChannel();for(int n=0;n<channelQueue.length();n++){channelIndex=(channelIndex+delta+channelQueue.length())%channelQueue.length();JSONObject item=channelQueue.optJSONObject(channelIndex);if(item!=null&&!item.optString("name").trim().matches("^#{2,}.*")){current=()->playChannel();current.run();return;}}}
  void guideSettings(){EditText url=new EditText(this);url.setSingleLine();url.setHint("XMLTV HTTP(S) URL");try{String saved=store.get("xmltv_"+favoriteKey());url.setText(saved==null?"":saved);}catch(Exception ignored){}new AlertDialog.Builder(this).setTitle("XMLTV program guide").setMessage("The provider guide is cached on the Pi and checked daily. Blank uses your provider XMLTV guide. Verified supplemental matches fill missing listings; provider listings take priority except for verified regional corrections. Supplement updates run while playback is idle. Browsing uses cached listings without per-channel requests.").setView(url).setPositiveButton("Save",(d,w)->{String value=url.getText().toString().trim();if(!value.isEmpty()&&!value.startsWith("http://")&&!value.startsWith("https://")){message("Enter an HTTP or HTTPS address");return;}try{store.put("xmltv_"+favoriteKey(),value);guideLoaded=0;xmlGuide.clear();Toast.makeText(this,"Guide source saved",0).show();}catch(Exception e){message("Could not save guide source");}}).setNeutralButton("Supplement",(d,w)->supplementSettings()).setNegativeButton("Cancel",null).show();}
 
@@ -141,8 +292,8 @@ public class IptvActivity extends Activity {
   if(!force&&GuideSnapshot.guideFresh(checks.getLong(checkKey,0),now)){guideRetryAfter=checks.getLong(checkKey,0)+EpgSupplement.DAY;return;}
   checks.edit().putLong(checkKey,now).apply();File temp=new File(directory,cache.getName()+".download");HttpURLConnection c=null;
   try{
-   guideNetworkChecks++;c=(HttpURLConnection)new URL(url).openConnection();c.setConnectTimeout(15000);c.setReadTimeout(30000);c.setInstanceFollowRedirects(false);c.setRequestProperty("User-Agent","PiTV/weekly-guide");if(c.getResponseCode()!=200)throw new IOException("EPG HTTP status");
-   java.io.PushbackInputStream raw=new java.io.PushbackInputStream(new BufferedInputStream(c.getInputStream()),2);int b1=raw.read(),b2=raw.read();if(b2>=0)raw.unread(b2);if(b1>=0)raw.unread(b1);InputStream input=b1==31&&b2==139?new java.util.zip.GZIPInputStream(raw):raw;
+   guideNetworkChecks++;
+   java.io.PushbackInputStream raw=new java.io.PushbackInputStream(new BufferedInputStream(catalogInput(url,"guide")),2);int b1=raw.read(),b2=raw.read();if(b2>=0)raw.unread(b2);if(b1>=0)raw.unread(b1);InputStream input=b1==31&&b2==139?new java.util.zip.GZIPInputStream(raw):raw;
    try(InputStream in=input;OutputStream out=new java.util.zip.GZIPOutputStream(new FileOutputStream(temp))){byte[] bytes=new byte[16384];int n;long total=0;while((n=in.read(bytes))!=-1){total+=n;if(total>256L*1024*1024)throw new IOException("Guide too large");out.write(bytes,0,n);}}
    Map<String,List<XmlGuide.Programme>> updated;try(InputStream in=new java.util.zip.GZIPInputStream(new FileInputStream(temp))){updated=XmlGuide.parse(in,id->sourceZone(id));}
    if(updated.isEmpty())throw new IOException("No usable guide listings");if(!temp.renameTo(cache))throw new IOException("Could not save guide");cache.setLastModified(System.currentTimeMillis());xmlGuide=updated;saveGuideSnapshot(cache);guideLoaded=cache.lastModified();guideRetryAfter=0;
@@ -161,12 +312,52 @@ public class IptvActivity extends Activity {
  void showChannelMenu(){if(!hasLivePlayback()||guideOverPlayback)return;if(channelMenu!=null&&channelMenu.isShowing())return;
  final JSONArray source=channelQueue;final int watching=channelIndex;final java.util.ArrayList<Integer> indices=new java.util.ArrayList<>();for(int i=0;i<source.length();i++){JSONObject ch=source.optJSONObject(i);if(ch!=null&&!ch.optString("name").trim().matches("^#{2,}.*"))indices.add(i);}
  player.showControls(false);player.handler.removeCallbacks(player.hideInfo);player.infoBar.setVisibility(View.GONE);
- final Dialog dialog=new Dialog(this);channelMenu=dialog;dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(14),dp(18),dp(14),dp(12));panel.setBackgroundColor(0xf20d1524);
- TextView heading=label("Channels",24);panel.addView(heading);TextView hint=label("↑↓ Browse  ·  OK Watch  ·  Back Close",12);hint.setTextColor(0xffa8b6cc);panel.addView(hint);
- Button guide=TvStyle.button(this,"Full program guide",()->{dialog.dismiss();openGuide();});panel.addView(guide,new LinearLayout.LayoutParams(-1,dp(38)));
- final ListView list=new ListView(this);channelMenuList=list;list.setDivider(new android.graphics.drawable.ColorDrawable(0x334b5c75));list.setDividerHeight(dp(1));list.setSelector(new android.graphics.drawable.ColorDrawable(0xaa385a8b));
- list.setAdapter(new BaseAdapter(){public int getCount(){return indices.size();}public Object getItem(int pos){return source.optJSONObject(indices.get(pos));}public long getItemId(int pos){return indices.get(pos);}public View getView(int pos,View recycled,android.view.ViewGroup parent){TextView row=recycled instanceof TextView?(TextView)recycled:label("",15);int index=indices.get(pos);JSONObject ch=source.optJSONObject(index);row.setText(String.format(Locale.ROOT,"%s%03d  %s",index==watching?"▶ ":"   ",index+1,ch.optString("name","Channel")));row.setTextColor(index==watching?0xff9fc4ff:Color.WHITE);row.setMaxLines(2);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(10),dp(9),dp(10),dp(9));row.setMinHeight(dp(48));return row;}});
- list.setOnItemClickListener((parent,row,pos,id)->{int chosen=indices.get(pos);dialog.dismiss();if(source==channelQueue&&chosen==channelIndex)return;rememberChannel();channelQueue=source;channelIndex=chosen;current=()->playChannel();current.run();});panel.addView(list,new LinearLayout.LayoutParams(-1,0,1));dialog.setContentView(panel);dialog.setOnDismissListener(d->{channelMenu=null;channelMenuList=null;if(player!=null)player.requestFocus();});dialog.show();Window window=dialog.getWindow();window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setGravity(Gravity.LEFT|Gravity.TOP);window.setLayout(Math.min(dp(390),getResources().getDisplayMetrics().widthPixels*45/100),-1);list.requestFocus();int selected=indices.indexOf(watching);if(selected>=0)list.setSelection(selected);
+ final Dialog dialog=new Dialog(this);channelMenu=dialog;dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);LinearLayout panel=new LinearLayout(this);panel.setOrientation(1);panel.setPadding(dp(10),dp(12),dp(10),dp(8));
+ android.graphics.drawable.GradientDrawable background=new android.graphics.drawable.GradientDrawable();
+ background.setColor(0xf213141a);background.setCornerRadius(dp(14));background.setStroke(dp(1),0x40ffffff);panel.setBackground(background);
+ TextView heading=label("Live TV  ·  Mini guide",15);heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+ heading.setTextColor(Color.WHITE);heading.setPadding(dp(6),0,0,dp(3));panel.addView(heading);
+ TextView hint=label("↑↓ Browse   ·   OK Watch   ·   Back Close",10);
+ hint.setPadding(dp(6),0,0,dp(8));hint.setTextColor(0xffbfc0cd);panel.addView(hint);
+ Button guide=TvStyle.button(this,"Full program guide",()->{dialog.dismiss();openGuide();});
+ guide.setTextSize(12);guide.setTextColor(0xffdedcff);
+ guide.setBackground(TvStyle.shape(this,0xff292a35,0));
+ guide.setOnFocusChangeListener((v,f)->{
+  guide.setTextColor(f?0xff15151e:0xffdedcff);
+  guide.setBackground(TvStyle.shape(this,f?0xffc5c2ff:0xff292a35,0));
+ });
+ LinearLayout.LayoutParams guideSize=new LinearLayout.LayoutParams(-1,dp(28));guideSize.bottomMargin=dp(6);panel.addView(guide,guideSize);
+ final ListView list=new ListView(this);channelMenuList=list;
+ list.setDivider(new android.graphics.drawable.ColorDrawable(0x16ffffff));list.setDividerHeight(dp(1));list.setVerticalScrollBarEnabled(false);
+ android.graphics.drawable.GradientDrawable highlight=new android.graphics.drawable.GradientDrawable();
+ highlight.setColor(0xff3e3b5b);highlight.setCornerRadius(dp(7));highlight.setStroke(dp(1),0xffbcb8ff);list.setSelector(highlight);
+ list.setAdapter(new BaseAdapter(){
+  public int getCount(){return indices.size();}
+  public Object getItem(int pos){return source.optJSONObject(indices.get(pos));}
+  public long getItemId(int pos){return indices.get(pos);}
+  public View getView(int pos,View recycled,android.view.ViewGroup parent){
+   LinearLayout row=(LinearLayout)recycled;
+   if(row==null){
+    row=new LinearLayout(IptvActivity.this);row.setOrientation(LinearLayout.VERTICAL);
+    row.setPadding(dp(8),dp(5),dp(7),dp(5));row.setGravity(Gravity.CENTER_VERTICAL);row.setMinimumHeight(dp(35));
+    for(int size:new int[]{12,10}){
+     TextView line=label("",size);line.setSingleLine(true);line.setEllipsize(android.text.TextUtils.TruncateAt.END);
+     line.setIncludeFontPadding(false);row.addView(line,new LinearLayout.LayoutParams(-1,-2));
+    }
+   }
+   int index=indices.get(pos);JSONObject ch=source.optJSONObject(index);
+   TextView name=(TextView)row.getChildAt(0),program=(TextView)row.getChildAt(1);
+   name.setText(String.format(Locale.ROOT,"%s%03d   %s",index==watching?"▶ ":"",index+1,CableGuideScreen.PREFIX.matcher(ch.optString("name","Channel")).replaceFirst("")));
+   name.setTextColor(index==watching?0xffcbc8ff:0xfff4f4fa);
+   String currentTitle="";long now=System.currentTimeMillis();
+   for(GuideModel.Program ep:lazyPrograms(ch))if(ep.start<=now&&now<ep.end){currentTitle=ep.title;break;}
+   program.setText(currentTitle);program.setTextColor(0xffbebfcd);program.setVisibility(currentTitle.isEmpty()?View.GONE:View.VISIBLE);
+   return row;
+  }
+ });
+ list.setOnItemClickListener((parent,row,pos,id)->{int chosen=indices.get(pos);dialog.dismiss();if(source==channelQueue&&chosen==channelIndex)return;rememberChannel();channelQueue=source;channelIndex=chosen;current=()->playChannel();current.run();});panel.addView(list,new LinearLayout.LayoutParams(-1,0,1));dialog.setContentView(panel);dialog.setOnDismissListener(d->{channelMenu=null;channelMenuList=null;if(player!=null)player.requestFocus();});dialog.show();Window window=dialog.getWindow();window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setGravity(Gravity.LEFT|Gravity.CENTER_VERTICAL);
+ WindowManager.LayoutParams attrs=window.getAttributes();attrs.x=dp(14);window.setAttributes(attrs);
+ window.setLayout(Math.min(dp(264),getResources().getDisplayMetrics().widthPixels*30/100),getResources().getDisplayMetrics().heightPixels*74/100);list.requestFocus();int selected=indices.indexOf(watching);if(selected>=0)list.setSelection(selected);
  }
  boolean hasLivePlayback(){return player!=null&&video!=null&&channelQueue!=null&&playbackRoot!=null;}
  void openGuide(){if(hasLivePlayback()){if(guideOverPlayback&&cableScreen!=null){cableScreen.gridFocus();return;}showPlayingGuide(liveSource!=null?liveSource:channelQueue);return;}if(cableScreen!=null){cableScreen.gridFocus();return;}if(channelQueue!=null){liveChannels(channelQueue);return;}openLive(false);}
@@ -184,7 +375,9 @@ public class IptvActivity extends Activity {
  String decodeGuide(String value){try{return new String(android.util.Base64.decode(value,android.util.Base64.DEFAULT),"UTF-8");}catch(Exception e){return value;}}
  String guideTime(JSONObject e,String numeric,String fallback){try{long seconds=Long.parseLong(e.optString(numeric));return android.text.format.DateFormat.getTimeFormat(this).format(new java.util.Date(seconds*1000));}catch(Exception ex){return e.optString(fallback,"");}}
  void guide(String id){if(demo){message("Program guide data is loaded from your provider after you connect.");return;}load(()->{JSONArray data=shortSchedule(id);StringBuilder body=new StringBuilder();if(data!=null)for(int i=0;i<data.length();i++){JSONObject e=data.optJSONObject(i);if(e==null)continue;body.append(guideTime(e,"start_timestamp","start")).append(" – ").append(guideTime(e,"stop_timestamp","end")).append("\n").append(decodeGuide(e.optString("title"))).append("\n");String desc=decodeGuide(e.optString("description"));if(!desc.isEmpty())body.append(desc).append("\n");body.append("\n");}String result=body.length()==0?"No saved schedule is available for this channel.":body.toString();return ()->new AlertDialog.Builder(this).setTitle("Program guide").setMessage(result).setPositiveButton("Close",null).show();});}
- @Override public boolean dispatchKeyEvent(KeyEvent e){if(hasLivePlayback()&&!guideOverPlayback&&player.overlay.getVisibility()!=View.VISIBLE&&e.getKeyCode()==KeyEvent.KEYCODE_DPAD_LEFT){if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)showChannelMenu();return true;}if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getKeyCode()==KeyEvent.KEYCODE_GUIDE&&hasLivePlayback()){if(e.getRepeatCount()==0)openGuide();return true;}if(video!=null&&channelQueue!=null&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getKeyCode()>=KeyEvent.KEYCODE_0&&e.getKeyCode()<=KeyEvent.KEYCODE_9){if(e.getRepeatCount()==0){if(channelDigits.length()>=4)channelDigits="";channelDigits+=String.valueOf(e.getKeyCode()-KeyEvent.KEYCODE_0);Toast.makeText(this,"Channel "+channelDigits,0).show();channelKeyHandler.removeCallbacks(channelNumberTune);channelKeyHandler.postDelayed(channelNumberTune,1000);}return true;}if(video==null&&dashboardScreen&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getKeyCode()==KeyEvent.KEYCODE_GUIDE){if(e.getRepeatCount()==0)openGuide();return true;}if(video!=null&&!guideOverPlayback&&e.getAction()==KeyEvent.ACTION_DOWN){if(e.getKeyCode()==KeyEvent.KEYCODE_CHANNEL_UP||e.getKeyCode()==KeyEvent.KEYCODE_CHANNEL_DOWN){if(e.getRepeatCount()==0)changeChannel(e.getKeyCode()==KeyEvent.KEYCODE_CHANNEL_UP?1:-1);return true;}if(e.getKeyCode()==KeyEvent.KEYCODE_GUIDE){if(e.getRepeatCount()==0)openGuide();return true;}if(e.getKeyCode()==KeyEvent.KEYCODE_LAST_CHANNEL||e.getKeyCode()==KeyEvent.KEYCODE_MEDIA_PREVIOUS){if(e.getRepeatCount()==0)recallChannel();return true;}}return super.dispatchKeyEvent(e);}
+ @Override public boolean dispatchKeyEvent(KeyEvent e){
+  // TvPlayer handles OK for information. Only Left opens the live mini guide.
+  if(hasLivePlayback()&&!guideOverPlayback&&player.overlay.getVisibility()!=View.VISIBLE&&e.getKeyCode()==KeyEvent.KEYCODE_DPAD_LEFT){if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getRepeatCount()==0)showChannelMenu();return true;}if(e.getAction()==KeyEvent.ACTION_DOWN&&e.getKeyCode()==KeyEvent.KEYCODE_GUIDE&&hasLivePlayback()){if(e.getRepeatCount()==0)openGuide();return true;}if(video!=null&&channelQueue!=null&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getKeyCode()>=KeyEvent.KEYCODE_0&&e.getKeyCode()<=KeyEvent.KEYCODE_9){if(e.getRepeatCount()==0){if(channelDigits.length()>=4)channelDigits="";channelDigits+=String.valueOf(e.getKeyCode()-KeyEvent.KEYCODE_0);Toast.makeText(this,"Channel "+channelDigits,0).show();channelKeyHandler.removeCallbacks(channelNumberTune);channelKeyHandler.postDelayed(channelNumberTune,1000);}return true;}if(video==null&&dashboardScreen&&e.getAction()==KeyEvent.ACTION_DOWN&&e.getKeyCode()==KeyEvent.KEYCODE_GUIDE){if(e.getRepeatCount()==0)openGuide();return true;}if(video!=null&&!guideOverPlayback&&e.getAction()==KeyEvent.ACTION_DOWN){if(e.getKeyCode()==KeyEvent.KEYCODE_CHANNEL_UP||e.getKeyCode()==KeyEvent.KEYCODE_CHANNEL_DOWN){if(e.getRepeatCount()==0)changeChannel(e.getKeyCode()==KeyEvent.KEYCODE_CHANNEL_UP?1:-1);return true;}if(e.getKeyCode()==KeyEvent.KEYCODE_GUIDE){if(e.getRepeatCount()==0)openGuide();return true;}if(e.getKeyCode()==KeyEvent.KEYCODE_LAST_CHANNEL||e.getKeyCode()==KeyEvent.KEYCODE_MEDIA_PREVIOUS){if(e.getRepeatCount()==0)recallChannel();return true;}}return super.dispatchKeyEvent(e);}
  @Override public void onBackPressed(){
   if(catalogReturn!=null&&channelQueue==null){returnToCatalog();return;}
   if(!guideOverPlayback&&player!=null&&player.dismissPlaybackOverlay())return;
@@ -195,3 +388,6 @@ public class IptvActivity extends Activity {
  @Override protected void onPause(){if(velvetPin!=null)velvetPin.dismiss();if(velvetUnlocked||liveGroup.equals("@adults")){velvetNeedsReload=leaveVelvet();if(playbackGuide!=null)playbackGuide.setVisibility(View.GONE);}if(playbackGuide!=null)playbackGuide.saveBookmark();if(foreground==this)foreground=null;savedGuideClock.removeCallbacks(savedGuideTick);super.onPause();if(guidePreview!=null)guidePreview.suspend();if(previewTune!=null)previewHandler.removeCallbacks(previewTune);if(channelPreview!=null)channelPreview.stopPlayback();savePosition();if(player!=null)player.suspend();}
  @Override protected void onDestroy(){savedGuideClock.removeCallbacks(savedGuideTick);channelKeyHandler.removeCallbacksAndMessages(null);generation++;if(guidePreview!=null)guidePreview.suspend();stopChannelPreview();if(video!=null)video.stopPlayback();if(supplement!=null)supplement.close();worker.shutdownNow();guideWorker.shutdownNow();artwork.shutdownNow();images.evictAll();user="";password="";super.onDestroy();}
 }
+
+
+

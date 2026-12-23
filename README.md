@@ -1,6 +1,6 @@
-# Fire TV Suite
+# Onn Pro
 
-Android TV apps for Fire TV Home and Live TV, Cinema, and Fire Volume. The
+The **onn-pro** branch contains the Onn 4K Pro launcher, Live TV, catalog, Cinema, and Fire Volume. The Pi version stays on **main**. Onn Pro and Live TV share the local.pitv package so existing installations can update in place. Use build-live.ps1 for a launcher update with the same parameters shown below. The
 repository contains source and build instructions. It does not include
 accounts, playlists, subscriptions, guide dumps, bundled artwork, test
 media, or release signing keys.
@@ -17,7 +17,7 @@ zipalign, and apksigner), an R8 JAR, and the upstream VideoLAN
   -R8Jar path/to/r8.jar -LibVlcAar path/to/libvlc-all-3.7.7.aar
 ```
 
-The output is three unsigned APKs in `build/`. Align and sign each APK
+The output is four unsigned APKs in `build/`. Align and sign each APK
 locally before installing. For a fresh installation, use your own signing
 key and keep it for future updates. Fire Volume's system-wide remote button
 handling needs a device-local ADB grant of READ_LOGS and overlay access.
@@ -60,3 +60,8 @@ The original project code is MIT licensed. The VideoLAN AWindow patch is
 LGPL-2.1-or-later and retains its upstream copyright and license notice.
 Upstream LibVLC is obtained separately. If you distribute built APKs, fulfill
 the license terms of the libraries you include.
+## Onn Pro split tunneling build
+
+Build with API 35. Sign catalog.apk and live-tv.apk with the same key. Install catalog first, then live-tv. Keep the same key for upgrades. For split tunneling in Proton, select Exclude and add only Onn Pro. Leave On TV Catalog inside the tunnel. Connect Proton before loading new lists. The catalog companion checks for a VPN before sending requests. Previously saved lists remain usable offline. Video, posters, weather and launcher traffic use the normal connection. HTTP stream links can carry unencrypted credentials.
+
+Use build-split.ps1 for only the catalog and live-tv modules. Cinema is separate and needs its own provider configuration.
