@@ -17,3 +17,4 @@ provision.txt
 local.properties
 
 /live-tv/res/values/stream_host.xml
+/live-tv/res/values/lodge_url.xml

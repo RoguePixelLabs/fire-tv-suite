@@ -16,12 +16,13 @@ import android.widget.Toast;
 
 /** A TV shelf. Only installed, playable titles participate in D-pad navigation. */
 public final class GameRoomActivity extends Activity {
-    private static final String[] TITLES = {"Babble Bash","Game Streaming","Trivia","Draw & Guess"};
-    private static final String[] ART = {"box_babble","box_stream","box_quiz","box_draw"};
+    private static final String[] TITLES = {"Babble Bash","Game Streaming","Last Light Lodge","Draw & Guess"};
+    private static final String[] ART = {"box_babble","box_stream","box_lodge","box_draw"};
     private static final String[] PACKAGES = {"local.babblebash","com.limelight.noir"};
     private static final String[] DESCRIPTIONS = {
         "Babble Bash   •   Guess the phrase with up to 24 players on their phones.",
-        "Game Streaming   •   Play PC games on this TV with Artemis."
+        "Game Streaming   •   Play PC games on this TV with Artemis.",
+        "Last Light Lodge   •   Horror trivia and memory trials for 1–8 players."
     };
     private final FrameLayout[] cards = new FrameLayout[TITLES.length];
     private FrameLayout scene;
@@ -69,16 +70,16 @@ public final class GameRoomActivity extends Activity {
                 FrameLayout card=new FrameLayout(this);cards[i]=card;
                 card.setId(View.generateViewId());
                 card.addView(art(ART[i]),box(5,5,180,246));
-                card.setContentDescription(TITLES[i]+(i<2?"":", coming soon"));
+                card.setContentDescription(TITLES[i]+(i<DESCRIPTIONS.length?"":", coming soon"));
                 scene.addView(card,box(80+203*i,136,190,256));
-                if(i>=PACKAGES.length)continue;
+                if(i>=DESCRIPTIONS.length)continue;
                 card.setFocusable(true);card.setFocusableInTouchMode(true);
                 card.setOnClickListener(v->open(id));
                 card.setOnFocusChangeListener((v,focus)->highlight(id,focus));
             }
-            for(int i=0;i<2;i++){
-                cards[i].setNextFocusLeftId(cards[0].getId());
-                cards[i].setNextFocusRightId(cards[1].getId());
+            for(int i=0;i<DESCRIPTIONS.length;i++){
+                cards[i].setNextFocusLeftId(cards[Math.max(0,i-1)].getId());
+                cards[i].setNextFocusRightId(cards[Math.min(DESCRIPTIONS.length-1,i+1)].getId());
                 cards[i].setNextFocusUpId(cards[i].getId());
                 cards[i].setNextFocusDownId(cards[i].getId());
             }
@@ -98,6 +99,7 @@ public final class GameRoomActivity extends Activity {
         card.setScaleX(zoom);card.setScaleY(zoom);card.setTranslationY(on?-px(5):0);
     }
     private void open(int id){
+        if(id==2){startActivity(new Intent(this, LodgeActivity.class));return;}
         if(id==1){startActivity(new Intent(this, StreamShelfActivity.class));return;}
         Intent action=getPackageManager().getLeanbackLaunchIntentForPackage(PACKAGES[id]);
         if(action==null)action=getPackageManager().getLaunchIntentForPackage(PACKAGES[id]);
