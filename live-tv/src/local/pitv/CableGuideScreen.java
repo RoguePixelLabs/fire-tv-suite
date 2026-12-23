@@ -16,11 +16,6 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
   LinearLayout header=new LinearLayout(app);header.setGravity(Gravity.CENTER_VERTICAL);
   TextView heading=text("Live TV",18);heading.setTypeface(Typeface.DEFAULT_BOLD);heading.setTextColor(Color.WHITE);heading.setPadding(dp(6),0,0,0);
   header.addView(heading,new LayoutParams(0,-1,1));
-  quick(header,"All Channels",()->{if(catalogActive)showTv();app.leaveVelvet();selectGroup("","All channels");});
-  quick(header,"Favorites",()->savedList(false));
-  quick(header,"Recent",()->savedList(true));
-  quick(header,"Groups",this::showGroups);
-  quick(header,"Search",this::search);
   TextClock clock=new TextClock(app);clock.setTextColor(Color.WHITE);clock.setTextSize(13);clock.setGravity(Gravity.CENTER);clock.setFormat12Hour("h:mm a");clock.setFormat24Hour("HH:mm");
   header.addView(clock,new LayoutParams(dp(104),-1));addView(header,new LayoutParams(-1,dp(38)));
   LinearLayout body=new LinearLayout(app);LayoutParams bodyLp=new LayoutParams(-1,0,1);bodyLp.topMargin=dp(6);addView(body,bodyLp);
@@ -29,6 +24,7 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
   nav(navigation,"Movies",()->showCatalog("vod"),false);
   nav(navigation,"Series",()->showCatalog("series"),false);
   nav(navigation,"Velvet",()->app.requestVelvet(),false);
+  nav(navigation,"Search",this::search,false);
   View space=new View(app);navigation.addView(space,new LayoutParams(1,0,1));
   nav(navigation,"Settings",this::settings,false);
   nav(navigation,"Home",app::exitToLauncher,false);
@@ -53,9 +49,9 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
 
   for(int i=0;i<channels.length();i++){JSONObject ch=channels.optJSONObject(i);GuideModel.Channel item=new GuideModel.Channel();item.name=PREFIX.matcher(ch.optString("name")).replaceFirst("");item.logo=ch.optString("stream_icon");item.sourceIndex=i;item.programs=app.lazyPrograms(ch);model.add(item);}
   int initialSelection=app.liveSelection;grid=new ProgramGuideView(app,model,new ProgramGuideView.Host(){public void selected(GuideModel.Channel ch,GuideModel.Program ep){selection(ch,ep);}public void activate(GuideModel.Channel ch,GuideModel.Program ep){watch(ch,ep);}public Bitmap logo(String url,Runnable ready){return image(url,ready);}});
-  grid.preferredChannelWidth=dp(268);grid.channelWidth=grid.preferredChannelWidth;grid.rowHeight=dp(40);grid.span=2*GuideModel.HOUR;grid.optionsAction=()->options();grid.menuAction=()->showGroups();grid.topAction=()->shortcuts.get("All Channels").requestFocus();grid.row=Math.min(initialSelection,Math.max(0,model.size()-1));listArea=new FrameLayout(app);content.addView(listArea,new LayoutParams(-1,0,1));listArea.addView(grid,new FrameLayout.LayoutParams(-1,-1));catalog=new GuideCatalogPanel(this);catalog.setVisibility(GONE);listArea.addView(catalog,new FrameLayout.LayoutParams(-1,-1));
+  grid.preferredChannelWidth=dp(268);grid.channelWidth=grid.preferredChannelWidth;grid.rowHeight=dp(40);grid.span=2*GuideModel.HOUR;grid.optionsAction=()->options();grid.menuAction=()->showGroups();grid.topAction=()->nowTool.requestFocus();grid.row=Math.min(initialSelection,Math.max(0,model.size()-1));listArea=new FrameLayout(app);content.addView(listArea,new LayoutParams(-1,0,1));listArea.addView(grid,new FrameLayout.LayoutParams(-1,-1));catalog=new GuideCatalogPanel(this);catalog.setVisibility(GONE);listArea.addView(catalog,new FrameLayout.LayoutParams(-1,-1));
   status=text("↑↓ Browse     ← Groups     → Schedule     OK Preview / Watch     Hold OK Options     CH ± Page     Back Return",10);status.setGravity(Gravity.CENTER);status.setTextSize(11);status.setSingleLine(true);status.setTextColor(TvStyle.SILVER);status.setPadding(0,dp(7),0,0);content.addView(status);
-  app.guideModelCache=model;app.guideSourceCache=channels;app.activeProgramGuide=grid;app.guideModelKey="";restoreBookmark();post(()->{grid.requestFocus();grid.keepVisible();grid.notifySelection();if(app.cableScreen==this&&!app.liveGroup.startsWith("@")&&!ids.contains(app.liveGroup)&&!listedLanguage.equals("en")&&!listedLanguage.equals("all"))changeLanguage();});
+  app.guideModelCache=model;app.guideSourceCache=channels;app.activeProgramGuide=grid;app.guideModelKey="";restoreBookmark();post(()->{grid.requestFocus();grid.keepVisible();grid.notifySelection();if(app.cableScreen==this&&!app.liveGroup.isEmpty()&&!app.liveGroup.startsWith("@")&&!ids.contains(app.liveGroup)&&!listedLanguage.equals("en")&&!listedLanguage.equals("all"))changeLanguage();});
  }
  final TextView languageButton;
  String listedLanguage;
@@ -65,7 +61,6 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
   listedLanguage=app.languageChoice();
   languageButton.setText(app.languageLabel()+" ▾");
   names.clear();ids.clear();
-  names.add("All channels");ids.add("");names.add("Favorites");ids.add("@favorites");
   if(app.m3uMode&&app.playlist!=null){
    Set<String> added=new HashSet<>();
    for(Playlist.Entry item:app.playlist){
@@ -95,9 +90,9 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
   ((BaseAdapter)groups.getAdapter()).notifyDataSetChanged();
   String saved=app.demo?null:app.getPreferences(0).getString(languageGroupKey(listedLanguage),null);
   int index=ids.indexOf(saved);
-  if(index<0)index=ids.size()>2?2:0;
+  if(index<0)index=0;
   reopenGroups=true;
-  selectGroup(ids.get(index),names.get(index));
+  if(ids.isEmpty())selectGroup("","All channels");else selectGroup(ids.get(index),names.get(index));
  }
  void showCatalog(String kind){if(app.leaveVelvet())app.openLive(false);activeSection=kind.equals("vod")?"Movies":"Series";paintSections();nowTool.setText("Back");dayTool.setText("Groups");saveBookmark();catalogActive=true;updateProgress(null);groupsOpen=false;paintSections();groupColumn.setVisibility(GONE);grid.setVisibility(GONE);catalog.setVisibility(VISIBLE);catalog.open(kind);status.setText("↑↓ Browse   OK Open / Watch   Back Previous list   TV Live guide");}
  void showTv(){activeSection=app.liveGroup.equals("@adults")?"Velvet":"TV";paintSections();nowTool.setText("Now");dayTool.setText("Day");catalog.cancel();catalogActive=false;catalog.setVisibility(GONE);grid.setVisibility(VISIBLE);groupName.setText(app.liveGroupName+" · "+channels.length()+" channels");status.setText("↑↓ Browse     ← Groups     → Schedule     OK Preview / Watch     Hold OK Options     CH ± Page     Back Return");gridFocus();grid.notifySelection();}
@@ -149,6 +144,8 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
      path.moveTo(7,1);path.lineTo(12,6);path.lineTo(17,1);break;
     case "Velvet":
      c.drawRoundRect(5,10,19,21,2,2,pen);c.drawArc(8,2,16,18,180,180,false,pen);c.drawPoint(12,15,pen);break;
+    case "Search":
+     c.drawCircle(10,10,7,pen);c.drawLine(15,15,22,22,pen);break;
     case "Settings":
      for(int i=0;i<8;i++){c.save();c.rotate(45*i,12,12);c.drawLine(12,2,12,4.5f,pen);c.restore();}
      c.drawCircle(12,12,7.5f,pen);c.drawCircle(12,12,3,pen);break;
@@ -159,27 +156,8 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
   }
  }
  static final int ACCENT=0xffbab7ff;
- final Map<String,TextView> shortcuts=new LinkedHashMap<>();
  ProgressBar progress;TextView remaining;
- void quick(LinearLayout header,String label,Runnable action){
-  TextView b=text(label,13);b.setGravity(Gravity.CENTER);b.setFocusable(true);b.setClickable(true);
-  b.setPadding(dp(13),0,dp(13),0);b.setSingleLine(true);b.setOnClickListener(v->action.run());
-  b.setOnFocusChangeListener((v,f)->paintSections());
-  b.setOnKeyListener((v,k,e)->{
-   if(k!=20&&!(k==21&&label.equals("All Channels")))return false;
-   if(e.getAction()==0){if(k==21)focusSection();else if(groupsOpen)groups.requestFocus();else gridFocus();}
-   return true;
-  });
-  shortcuts.put(label,b);header.addView(b,new LayoutParams(-2,dp(34)));
- }
  void paintSections(){
-  String chosen=groupsOpen?"Groups":app.liveGroup.equals("@favorites")||"Favorites".equals(app.liveGroupName)?"Favorites":
-    "Recently watched".equals(app.liveGroupName)?"Recent":app.liveGroup.isEmpty()?"All Channels":"Groups";
-  for(Map.Entry<String,TextView> item:shortcuts.entrySet()){
-   TextView v=item.getValue();boolean active=!catalogActive&&chosen.equals(item.getKey());
-   v.setTextColor(v.isFocused()?0xff12131b:active?ACCENT:Color.WHITE);
-   v.setBackground(shape(v.isFocused()?ACCENT:active?0xff2a2940:0x00000000,0));
-  }
   for(Map.Entry<String,TextView> item:sections.entrySet()){
    TextView v=item.getValue();boolean selected=item.getKey().equals(activeSection);
    v.setBackground(shape(v.isFocused()?Color.WHITE:selected?ACCENT:0,0));
@@ -199,7 +177,7 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
   sections.put(name,b);b.setOnClickListener(v->action.run());
   b.setOnKeyListener((v,k,e)->{
    if(k!=22&&!(k==19&&name.equals("TV")))return false;
-   if(e.getAction()==0){if(k==19)shortcuts.get("All Channels").requestFocus();else if(groupsOpen)groups.requestFocus();else gridFocus();}
+   if(e.getAction()==0){if(k==22){if(groupsOpen)focusGroups();else gridFocus();}}
    return true;
   });
   b.setOnFocusChangeListener((v,f)->{
@@ -221,7 +199,8 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
  TextView tool(LinearLayout parent,String title,Runnable action){LinearLayout wrapper=new LinearLayout(app);LayoutParams lp=new LayoutParams(dp(title.equals("Options")?67:58),dp(29));lp.leftMargin=dp(5);parent.addView(wrapper,lp);nav(wrapper,title,action,false);return (TextView)wrapper.getChildAt(0);}
  void focusSection(){TextView target=sections.get(activeSection);if(target!=null)target.requestFocus();}
  void gridFocus(){if(catalogActive){catalog.requestFocus();return;}groupsOpen=false;paintSections();groupColumn.setVisibility(GONE);if(grid!=null)grid.requestFocus();}
- void showGroups(){if(catalogActive){catalog.categories();return;}if(app.liveGroup.equals("@adults")){focusSection();return;}groupsOpen=true;paintSections();groupColumn.setVisibility(VISIBLE);groups.requestFocus();int position=ids.indexOf(app.liveGroup);if(position>=0)groups.setSelection(position);}
+ void focusGroups(){if(ids.isEmpty())languageButton.requestFocus();else groups.requestFocus();}
+ void showGroups(){if(catalogActive){catalog.categories();return;}if(app.liveGroup.equals("@adults")){focusSection();return;}groupsOpen=true;paintSections();groupColumn.setVisibility(VISIBLE);focusGroups();if(!ids.isEmpty())groups.setSelection(Math.max(0,ids.indexOf(app.liveGroup)));}
  boolean backPanel(){if(catalogActive){catalog.back();return true;}if(groupsOpen){gridFocus();return true;}if(!navigation.hasFocus()){if(app.guideOverPlayback&&grid.hasFocus()){app.fullScreenPlayback();return true;}focusSection();return true;}if(app.liveGroup.equals("@adults")){app.leaveVelvet();showTv();menuFocusOnLoad=true;app.openLive(false);return true;}app.exitToLauncher();return true;}
  void selectGroup(String id,String name){
   if(catalogActive)showTv();
@@ -239,7 +218,7 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
  void tune(GuideModel.Channel ch){JSONObject channel=channels.optJSONObject(ch.sourceIndex);if(channel==null)return;String id=channel.optString("stream_id");if(app.hasLivePlayback()&&id.equals(app.playingId)){app.fullScreenPlayback();return;}preview.suspend();app.previewChannelFromGuide(channels,ch.sourceIndex);}
  void chooseDay(){String[] labels={"Yesterday","Today","Tomorrow","In two days"};new android.app.AlertDialog.Builder(app).setTitle("Guide day").setItems(labels,(d,i)->{grid.jump(System.currentTimeMillis()+(i-1)*24*GuideModel.HOUR);gridFocus();}).show();}
  void search(){if(catalogActive){catalog.search();return;}EditText query=new EditText(app);query.setSingleLine();query.setHint("Channel name");new android.app.AlertDialog.Builder(app).setTitle("Find channel").setView(query).setPositiveButton("Find",(d,w)->{String value=query.getText().toString().trim().toLowerCase(Locale.ROOT);for(int i=0;i<model.size();i++)if(model.get(i).name.toLowerCase(Locale.ROOT).contains(value)){grid.row=i;grid.keepVisible();grid.notifySelection();gridFocus();return;}android.widget.Toast.makeText(app,"No matching channel in this group",0).show();}).setNegativeButton("Cancel",null).show();}
- void options(){if(catalogActive){catalog.options();return;}if(selectedIndex<0)return;new android.app.AlertDialog.Builder(app).setTitle("Television options").setItems(new String[]{"Channel options","Refresh program guide","Channel language","Stream information"},(d,i)->{if(i==0)app.itemActions("live",channels.optJSONObject(selectedIndex),channels,selectedIndex);else if(i==1){app.guideLoaded=0;app.forceGuideRefresh=true;app.refreshGuideInBackground();}else if(i==2)app.languageSettings(this::changeLanguage);else app.message(technical.length()==0?"Play a channel to view stream information.":technical.getText().toString());}).show();}
+ void options(){if(catalogActive){catalog.options();return;}if(selectedIndex<0)return;new android.app.AlertDialog.Builder(app).setTitle("Television options").setItems(new String[]{"Channel options","Refresh program guide","Channel language","Stream information","All Channels","Favorites","Recent"},(d,i)->{if(i==4){app.leaveVelvet();selectGroup("","All channels");}else if(i==5||i==6)savedList(i==6);else if(i==0)app.itemActions("live",channels.optJSONObject(selectedIndex),channels,selectedIndex);else if(i==1){app.guideLoaded=0;app.forceGuideRefresh=true;app.refreshGuideInBackground();}else if(i==2)app.languageSettings(this::changeLanguage);else app.message(technical.length()==0?"Play a channel to view stream information.":technical.getText().toString());}).show();}
  void savedList(boolean recent){if(catalogActive)showTv();boolean leftVelvet=app.leaveVelvet();JSONArray data=new JSONArray();if(recent){try{data=new JSONArray(app.store.get("recent_"+app.favoriteKey()));}catch(Exception ignored){}}else for(int i=0;i<app.favorites.length();i++){JSONObject entry=app.favorites.optJSONObject(i);if(entry!=null&&entry.optString("kind").equals("live")&&entry.optJSONObject("item")!=null)data.put(entry.optJSONObject("item"));}if(data.length()==0){if(leftVelvet){showTv();app.openLive(false);}app.message(recent?"Watched channels will appear here.":"Hold OK on a channel to add it to Favorites.");return;}app.liveGroup="";app.liveGroupName=recent?"Recently watched":"Favorites";app.liveSelection=0;app.liveChannels(data);}
  void settings(){if(app.leaveVelvet()){showTv();app.openLive(false);}new android.app.AlertDialog.Builder(app).setTitle("Television settings").setItems(new String[]{"Guide and preview","Provider connection / guide source","Restore hidden channels","Open TiviMate","Audio settings"},(d,i)->{if(i==0)preferences();else if(i==1)app.go(()->app.menu());else if(i==2){app.getSharedPreferences("hidden-channels",0).edit().clear().apply();app.liveChannels(app.liveSource);}else if(i==4)MainActivity.openAudioSettings(app);else{android.content.Intent intent=app.getPackageManager().getLeanbackLaunchIntentForPackage("ar.tvplayer.tv");if(intent!=null)app.startActivity(intent);}}).show();}
  void preferences(){android.content.SharedPreferences p=app.getSharedPreferences("television",0);String[] labels={"Play live preview while browsing","Mute guide preview","Sort channels A–Z"};boolean[] values={p.getBoolean("preview",true),p.getBoolean("previewMuted",true),p.getBoolean("sortAZ",false)};new android.app.AlertDialog.Builder(app).setTitle("Guide and preview").setMultiChoiceItems(labels,values,(d,i,on)->values[i]=on).setPositiveButton("Save",(d,w)->{p.edit().putBoolean("preview",values[0]).putBoolean("previewMuted",values[1]).putBoolean("sortAZ",values[2]).apply();app.liveChannels(app.liveSource);}).setNegativeButton("Cancel",null).show();}
