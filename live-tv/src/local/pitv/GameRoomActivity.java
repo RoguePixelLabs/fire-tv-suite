@@ -98,6 +98,7 @@ public final class GameRoomActivity extends Activity {
         card.setScaleX(zoom);card.setScaleY(zoom);card.setTranslationY(on?-px(5):0);
     }
     private void open(int id){
+        if(id==1){startActivity(new Intent(this, StreamShelfActivity.class));return;}
         Intent action=getPackageManager().getLeanbackLaunchIntentForPackage(PACKAGES[id]);
         if(action==null)action=getPackageManager().getLaunchIntentForPackage(PACKAGES[id]);
         // Keep the app above this shelf so Back does not cycle through old app tasks.

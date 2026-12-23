@@ -15,3 +15,5 @@
 *.log
 provision.txt
 local.properties
+
+/live-tv/res/values/stream_host.xml
