@@ -24,7 +24,7 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
   TextClock clock=new TextClock(app);clock.setTextColor(Color.WHITE);clock.setTextSize(13);clock.setGravity(Gravity.CENTER);clock.setFormat12Hour("h:mm a");clock.setFormat24Hour("HH:mm");
   header.addView(clock,new LayoutParams(dp(104),-1));addView(header,new LayoutParams(-1,dp(38)));
   LinearLayout body=new LinearLayout(app);LayoutParams bodyLp=new LayoutParams(-1,0,1);bodyLp.topMargin=dp(6);addView(body,bodyLp);
-  navigation=new LinearLayout(app);navigation.setOrientation(VERTICAL);navigation.setBackgroundColor(0xff18191f);body.addView(navigation,new LayoutParams(dp(34),-1));
+  navigation=new LinearLayout(app);navigation.setOrientation(VERTICAL);navigation.setBackgroundColor(0xff18191f);body.addView(navigation,new LayoutParams(dp(28),-1));
   nav(navigation,"TV",()->{if(app.liveGroup.equals("@adults")){app.leaveVelvet();showTv();app.openLive(false);}else{if(catalogActive)showTv();showGroups();}},true);
   nav(navigation,"Movies",()->showCatalog("vod"),false);
   nav(navigation,"Series",()->showCatalog("series"),false);
@@ -34,13 +34,13 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
   nav(navigation,"Home",app::exitToLauncher,false);
   groupColumn=new LinearLayout(app);groupColumn.setOrientation(VERTICAL);groupColumn.setPadding(dp(5),0,dp(12),0);body.addView(groupColumn,new LayoutParams(dp(202),-1));groupColumn.setVisibility(GONE);
   TextView groupTitle=text("CHANNEL GROUPS",10);groupTitle.setLetterSpacing(.08f);groupTitle.setTextColor(TvStyle.SILVER);groupColumn.addView(groupTitle,new LayoutParams(-1,dp(26)));
+  nav(groupColumn,app.languageLabel()+" ▾",()->app.languageSettings(()->app.liveChannels(app.liveSource)),false);
   names.add("All channels");ids.add("");names.add("Favorites");ids.add("@favorites");if(app.m3uMode&&app.playlist!=null){Set<String> added=new HashSet<>();for(Playlist.Entry item:app.playlist)if(item.group!=null&&!item.group.isEmpty()&&!AdultGroups.matches(item.group)&&added.add(item.group)){names.add(item.group);ids.add(item.group);}}
   try{JSONArray cats=new JSONArray(app.store.get("language-groups_"+app.favoriteKey()));for(int i=0;i<cats.length();i++){JSONObject c=cats.optJSONObject(i);if(c==null)continue;String name=c.optString("category_name"),id=c.optString("category_id");if(!AdultGroups.matches(name)&&(id.equals(app.liveGroup)||ChannelLanguage.matches("",name,"",app.languageChoice()))){names.add(name);ids.add(id);}}}catch(Exception ignored){}
-  groups=new ListView(app);groups.setDividerHeight(0);groups.setSelector(shape(0xff454366,ACCENT));groups.setAdapter(new BaseAdapter(){public int getCount(){return names.size();}public Object getItem(int i){return names.get(i);}public long getItemId(int i){return i;}public View getView(int i,View old,android.view.ViewGroup parent){TextView row=text(names.get(i),12);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(8),dp(4),dp(6),dp(4));row.setSingleLine(true);row.setEllipsize(android.text.TextUtils.TruncateAt.END);row.setMinHeight(dp(29));if(ids.get(i).equals(app.liveGroup)){row.setTextColor(ACCENT);row.setBackgroundColor(0xff302f46);}return row;}});groupColumn.addView(groups,new LayoutParams(-1,0,1));groups.setOnItemClickListener((p,v,i,id)->selectGroup(ids.get(i),names.get(i)));groups.setOnKeyListener((v,key,e)->{if(key==KeyEvent.KEYCODE_DPAD_RIGHT&&e.getAction()==KeyEvent.ACTION_DOWN){gridFocus();return true;}if(key==KeyEvent.KEYCODE_DPAD_LEFT&&e.getAction()==KeyEvent.ACTION_DOWN){navigation.getChildAt(0).requestFocus();return true;}return false;});
-  nav(groupColumn,app.languageLabel()+" ▾",()->app.languageSettings(()->app.liveChannels(app.liveSource)),false);
+  groups=new ListView(app);groups.setDividerHeight(0);groups.setSelector(shape(0xff454366,ACCENT));groups.setAdapter(new BaseAdapter(){public int getCount(){return names.size();}public Object getItem(int i){return names.get(i);}public long getItemId(int i){return i;}public View getView(int i,View old,android.view.ViewGroup parent){TextView row=text(names.get(i),11);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(8),dp(3),dp(6),dp(3));row.setSingleLine(true);row.setEllipsize(android.text.TextUtils.TruncateAt.END);row.setMinHeight(dp(26));if(ids.get(i).equals(app.liveGroup)){row.setTextColor(ACCENT);row.setBackgroundColor(0xff302f46);}return row;}});groupColumn.addView(groups,new LayoutParams(-1,0,1));groups.setOnItemClickListener((p,v,i,id)->selectGroup(ids.get(i),names.get(i)));groups.setOnKeyListener((v,key,e)->{if(key==KeyEvent.KEYCODE_DPAD_RIGHT&&e.getAction()==KeyEvent.ACTION_DOWN){gridFocus();return true;}if(key==KeyEvent.KEYCODE_DPAD_LEFT&&e.getAction()==KeyEvent.ACTION_DOWN){navigation.getChildAt(0).requestFocus();return true;}return false;});
   LinearLayout content=new LinearLayout(app);content.setOrientation(VERTICAL);content.setPadding(dp(9),0,0,0);body.addView(content,new LayoutParams(0,-1,1));
-  LinearLayout overview=new LinearLayout(app);overview.setPadding(0,0,0,dp(6));overview.setBackgroundColor(0xff101115);content.addView(overview,new LayoutParams(-1,dp(186)));
-  preview=new GuidePreview(app);app.guidePreview=preview;LayoutParams previewLp=new LayoutParams(dp(320),dp(180));previewLp.rightMargin=dp(12);overview.addView(preview,previewLp);
+  LinearLayout overview=new LinearLayout(app);overview.setPadding(0,0,0,dp(6));overview.setBackgroundColor(0xff101115);content.addView(overview,new LayoutParams(-1,dp(213)));
+  preview=new GuidePreview(app);app.guidePreview=preview;LayoutParams previewLp=new LayoutParams(dp(368),dp(207));previewLp.rightMargin=dp(12);overview.addView(preview,previewLp);
   LinearLayout info=new LinearLayout(app);info.setOrientation(VERTICAL);overview.addView(info,new LayoutParams(0,-1,1));programme=text("Choose a channel",21);programme.setTypeface(Typeface.DEFAULT_BOLD);programme.setMaxLines(1);programme.setEllipsize(android.text.TextUtils.TruncateAt.END);schedule=text("",12);schedule.setSingleLine(true);schedule.setEllipsize(android.text.TextUtils.TruncateAt.END);schedule.setTextColor(ACCENT);description=text("",12);description.setMaxLines(3);next=text("",11);next.setMaxLines(1);next.setTextColor(TvStyle.SILVER);technical=text("",10);technical.setVisibility(GONE);technical.setMaxLines(2);technical.setEllipsize(android.text.TextUtils.TruncateAt.END);technical.setTextColor(TvStyle.SILVER);info.addView(programme);info.addView(schedule);info.addView(description,new LayoutParams(-1,0,1));LinearLayout timing=new LinearLayout(app);timing.setGravity(Gravity.CENTER_VERTICAL);
   progress=new ProgressBar(app,null,android.R.attr.progressBarStyleHorizontal);progress.setMax(1000);
   progress.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
@@ -146,14 +146,14 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
   }
  }
  void expandRail(boolean wide){
-  navigation.getLayoutParams().width=dp(wide?104:34);
+  navigation.getLayoutParams().width=dp(wide?90:28);
   for(Map.Entry<String,TextView> item:sections.entrySet())item.getValue().setText(wide?item.getKey():"");
   navigation.requestLayout();
  }
  void railItem(String name,Runnable action){
-  TextView b=text("",12);b.setContentDescription(name);b.setGravity(Gravity.CENTER_VERTICAL);b.setFocusable(true);b.setClickable(true);
-  GuideIcon icon=new GuideIcon(name);icon.setBounds(0,0,dp(16),dp(16));b.setCompoundDrawables(icon,null,null,null);
-  b.setPadding(dp(9),0,0,0);b.setCompoundDrawablePadding(dp(7));b.setSingleLine(true);
+  TextView b=text("",11);b.setContentDescription(name);b.setGravity(Gravity.CENTER_VERTICAL);b.setFocusable(true);b.setClickable(true);
+  GuideIcon icon=new GuideIcon(name);icon.setBounds(0,0,dp(14),dp(14));b.setCompoundDrawables(icon,null,null,null);
+  b.setPadding(dp(7),0,0,0);b.setCompoundDrawablePadding(dp(6));b.setSingleLine(true);
   sections.put(name,b);b.setOnClickListener(v->action.run());
   b.setOnKeyListener((v,k,e)->{
    if(k!=22&&!(k==19&&name.equals("TV")))return false;
@@ -164,7 +164,7 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
    if(f)expandRail(true);else navigation.post(()->{if(!navigation.hasFocus())expandRail(false);});
    paintSections();
   });
-  navigation.addView(b,new LayoutParams(-1,dp(34)));
+  navigation.addView(b,new LayoutParams(-1,dp(30)));
  }
  void updateProgress(GuideModel.Program ep){
   long now=System.currentTimeMillis();
@@ -175,7 +175,7 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
    remaining.setText(((ep.end-now+59999)/60000)+" min left");
   }
  }
- void nav(LinearLayout parent,String name,Runnable action,boolean selected){if(parent==navigation){railItem(name,action);return;}TextView b=text(name,12);b.setTextColor(0xffeeeeF4);b.setSingleLine(true);b.setEllipsize(android.text.TextUtils.TruncateAt.END);b.setGravity(Gravity.CENTER);b.setPadding(dp(3),0,dp(3),0);b.setFocusable(true);b.setClickable(true);b.setBackground(shape(selected?0xff353448:0xff22232b,0xff33343e));b.setOnFocusChangeListener((v,f)->b.setBackground(shape(f?0xff454366:name.equals(activeSection)?0xff353448:0xff22232b,f?ACCENT:0xff33343e)));b.setOnClickListener(v->action.run());LayoutParams lp=new LayoutParams(-1,dp(29));lp.bottomMargin=dp(4);parent.addView(b,lp);}
+ void nav(LinearLayout parent,String name,Runnable action,boolean selected){if(parent==navigation){railItem(name,action);return;}TextView b=text(name,parent==groupColumn?11:12);b.setTextColor(0xffeeeeF4);b.setSingleLine(true);b.setEllipsize(android.text.TextUtils.TruncateAt.END);b.setGravity(Gravity.CENTER);b.setPadding(dp(3),0,dp(3),0);b.setFocusable(true);b.setClickable(true);b.setBackground(shape(selected?0xff353448:0xff22232b,0xff33343e));b.setOnFocusChangeListener((v,f)->b.setBackground(shape(f?0xff454366:name.equals(activeSection)?0xff353448:0xff22232b,f?ACCENT:0xff33343e)));b.setOnClickListener(v->action.run());LayoutParams lp=new LayoutParams(-1,dp(parent==groupColumn?26:29));lp.bottomMargin=dp(4);if(parent==groupColumn)b.setOnKeyListener((v,k,e)->{if(e.getAction()!=KeyEvent.ACTION_DOWN)return false;if(k==KeyEvent.KEYCODE_DPAD_DOWN)return groups.requestFocus();if(k==KeyEvent.KEYCODE_DPAD_RIGHT){gridFocus();return true;}if(k==KeyEvent.KEYCODE_DPAD_LEFT){focusSection();return true;}return false;});parent.addView(b,lp);}
  TextView tool(LinearLayout parent,String title,Runnable action){LinearLayout wrapper=new LinearLayout(app);LayoutParams lp=new LayoutParams(dp(title.equals("Options")?67:58),dp(29));lp.leftMargin=dp(5);parent.addView(wrapper,lp);nav(wrapper,title,action,false);return (TextView)wrapper.getChildAt(0);}
  void focusSection(){TextView target=sections.get(activeSection);if(target!=null)target.requestFocus();}
  void gridFocus(){if(catalogActive){catalog.requestFocus();return;}groupsOpen=false;paintSections();groupColumn.setVisibility(GONE);if(grid!=null)grid.requestFocus();}
