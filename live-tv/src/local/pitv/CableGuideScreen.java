@@ -217,7 +217,52 @@ final class CableGuideScreen extends LinearLayout { static final java.util.regex
  void refreshSchedules(){for(GuideModel.Channel channel:model)channel.programs=app.lazyPrograms(channels.optJSONObject(channel.sourceIndex));grid.notifySelection();grid.invalidate();}
  void tune(GuideModel.Channel ch){JSONObject channel=channels.optJSONObject(ch.sourceIndex);if(channel==null)return;String id=channel.optString("stream_id");if(app.hasLivePlayback()&&id.equals(app.playingId)){app.fullScreenPlayback();return;}preview.suspend();app.previewChannelFromGuide(channels,ch.sourceIndex);}
  void chooseDay(){String[] labels={"Yesterday","Today","Tomorrow","In two days"};new android.app.AlertDialog.Builder(app).setTitle("Guide day").setItems(labels,(d,i)->{grid.jump(System.currentTimeMillis()+(i-1)*24*GuideModel.HOUR);gridFocus();}).show();}
- void search(){if(catalogActive){catalog.search();return;}EditText query=new EditText(app);query.setSingleLine();query.setHint("Channel name");new android.app.AlertDialog.Builder(app).setTitle("Find channel").setView(query).setPositiveButton("Find",(d,w)->{String value=query.getText().toString().trim().toLowerCase(Locale.ROOT);for(int i=0;i<model.size();i++)if(model.get(i).name.toLowerCase(Locale.ROOT).contains(value)){grid.row=i;grid.keepVisible();grid.notifySelection();gridFocus();return;}android.widget.Toast.makeText(app,"No matching channel in this group",0).show();}).setNegativeButton("Cancel",null).show();}
+ void showSearch(String title,String hint,String initial,java.util.function.Consumer<String> find){
+  EditText input=new EditText(app);
+  input.setSingleLine();
+  input.setHint(hint);
+  input.setText(initial);
+  input.setSelection(initial.length());
+  input.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+  android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(app)
+    .setTitle(title).setView(input).setPositiveButton("Find",null).setNegativeButton("Cancel",null).create();
+  dialog.setOnShowListener(d->{
+   View button=dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE);
+   button.setOnClickListener(v->{
+    if(!dialog.isShowing())return;
+    String value=input.getText().toString().trim();
+    android.view.inputmethod.InputMethodManager ime=app.getSystemService(android.view.inputmethod.InputMethodManager.class);
+    if(ime!=null)ime.hideSoftInputFromWindow(input.getWindowToken(),0);
+    input.clearFocus();
+    dialog.dismiss();
+    find.accept(value);
+   });
+   input.setOnEditorActionListener((v,action,event)->{
+    if(event!=null){
+     int code=event.getKeyCode();
+     if(code!=KeyEvent.KEYCODE_ENTER&&code!=KeyEvent.KEYCODE_NUMPAD_ENTER)return false;
+     if(event.getAction()!=KeyEvent.ACTION_UP||event.isCanceled())return true;
+    }else if(action!=android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+      &&action!=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+      &&action!=android.view.inputmethod.EditorInfo.IME_ACTION_GO
+      &&action!=android.view.inputmethod.EditorInfo.IME_NULL)return false;
+    button.performClick();
+    return true;
+   });
+  });
+  dialog.show();
+ }
+ void search(){
+  if(catalogActive){catalog.search();return;}
+  showSearch("Find channel","Channel name","",term->{
+   if(term.isEmpty())return;
+   String value=term.toLowerCase(Locale.ROOT);
+   for(int i=0;i<model.size();i++)if(model.get(i).name.toLowerCase(Locale.ROOT).contains(value)){
+    grid.row=i;grid.keepVisible();grid.notifySelection();gridFocus();grid.invalidate();return;
+   }
+   android.widget.Toast.makeText(app,"No matching channel in this group",0).show();
+  });
+ }
  void options(){if(catalogActive){catalog.options();return;}if(selectedIndex<0)return;new android.app.AlertDialog.Builder(app).setTitle("Television options").setItems(new String[]{"Channel options","Refresh program guide","Channel language","Stream information","All Channels","Favorites","Recent"},(d,i)->{if(i==4){app.leaveVelvet();selectGroup("","All channels");}else if(i==5||i==6)savedList(i==6);else if(i==0)app.itemActions("live",channels.optJSONObject(selectedIndex),channels,selectedIndex);else if(i==1){app.guideLoaded=0;app.forceGuideRefresh=true;app.refreshGuideInBackground();}else if(i==2)app.languageSettings(this::changeLanguage);else app.message(technical.length()==0?"Play a channel to view stream information.":technical.getText().toString());}).show();}
  void savedList(boolean recent){if(catalogActive)showTv();boolean leftVelvet=app.leaveVelvet();JSONArray data=new JSONArray();if(recent){try{data=new JSONArray(app.store.get("recent_"+app.favoriteKey()));}catch(Exception ignored){}}else for(int i=0;i<app.favorites.length();i++){JSONObject entry=app.favorites.optJSONObject(i);if(entry!=null&&entry.optString("kind").equals("live")&&entry.optJSONObject("item")!=null)data.put(entry.optJSONObject("item"));}if(data.length()==0){if(leftVelvet){showTv();app.openLive(false);}app.message(recent?"Watched channels will appear here.":"Hold OK on a channel to add it to Favorites.");return;}app.liveGroup="";app.liveGroupName=recent?"Recently watched":"Favorites";app.liveSelection=0;app.liveChannels(data);}
  void settings(){if(app.leaveVelvet()){showTv();app.openLive(false);}new android.app.AlertDialog.Builder(app).setTitle("Television settings").setItems(new String[]{"Guide and preview","Provider connection / guide source","Restore hidden channels","Open TiviMate","Audio settings"},(d,i)->{if(i==0)preferences();else if(i==1)app.go(()->app.menu());else if(i==2){app.getSharedPreferences("hidden-channels",0).edit().clear().apply();app.liveChannels(app.liveSource);}else if(i==4)MainActivity.openAudioSettings(app);else{android.content.Intent intent=app.getPackageManager().getLeanbackLaunchIntentForPackage("ar.tvplayer.tv");if(intent!=null)app.startActivity(intent);}}).show();}
